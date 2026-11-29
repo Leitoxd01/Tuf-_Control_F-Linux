@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # TUF Control: gestor sencillo y persistente del estado de Intel Turbo Boost.
 set -euo pipefail
+export PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+umask 022
 
 readonly CONFIG_DIR='/etc/tuf-control'
 readonly CONFIG_FILE="${CONFIG_DIR}/boost.state"
+readonly BATTERY_FILE="${CONFIG_DIR}/battery.state"
 readonly INTEL_CONTROL='/sys/devices/system/cpu/intel_pstate/no_turbo'
 readonly CPUFREQ_CONTROL='/sys/devices/system/cpu/cpufreq/boost'
 
 usage() {
-    printf 'Uso: %s {status|get|saved|set on|set off|apply}\n' "$0" >&2
+    printf 'Uso: %s {status|get|saved|set on|set off|battery-set N|apply}\n' "$0" >&2
     exit 2
 }
 
@@ -38,9 +41,33 @@ read_current() {
 
 read_saved() {
     local state
-    [[ -f "$CONFIG_FILE" ]] || { printf 'Preferencia no configurada: %s\n' "$CONFIG_FILE" >&2; return 1; }
+    [[ ! -L "$CONFIG_FILE" && -f "$CONFIG_FILE" ]] || { printf 'Preferencia no configurada: %s\n' "$CONFIG_FILE" >&2; return 1; }
     state=$(<"$CONFIG_FILE")
     case "$state" in on|off) printf '%s\n' "$state";; *) printf 'Estado guardado inválido.\n' >&2; return 1;; esac
+}
+
+read_saved_battery() {
+    local value
+    [[ ! -L "$BATTERY_FILE" && -f "$BATTERY_FILE" ]] || return 1
+    value=$(<"$BATTERY_FILE")
+    [[ "$value" =~ ^[0-9]{2,3}$ ]] || return 1
+    value=$((10#$value))
+    (( value >= 40 && value <= 100 )) || return 1
+    printf '%s\n' "$value"
+}
+
+write_battery_kernel() {
+    local value=$1 found=0 path
+    [[ "$value" =~ ^[0-9]{2,3}$ ]] || return 2
+    value=$((10#$value))
+    (( value >= 40 && value <= 100 )) || return 2
+    for path in /sys/class/power_supply/BAT*/charge_control_end_threshold; do
+        [[ -f "$path" && ! -L "$path" ]] || continue
+        printf '%s\n' "$value" > "$path"
+        found=1
+        break
+    done
+    [[ "$found" -eq 1 ]] || { printf 'No existe control de límite de batería.\n' >&2; return 3; }
 }
 
 write_kernel() {
@@ -58,13 +85,23 @@ write_kernel() {
     fi
 }
 
-save_state() {
-    local state=$1 tmp
+save_file_atomic() {
+    local target=$1 content=$2 tmp
+    [[ ! -L "$CONFIG_DIR" ]] || { printf 'Directorio de configuración inválido (symlink).\n' >&2; exit 1; }
     install -d -m 755 "$CONFIG_DIR"
-    tmp=$(mktemp "${CONFIG_DIR}/.boost.state.XXXXXXXX")
+    [[ ! -L "$target" ]] || { printf 'Archivo de configuración inválido (symlink): %s\n' "$target" >&2; exit 1; }
+    tmp=$(mktemp "${CONFIG_DIR}/.state.XXXXXXXX")
     chmod 644 "$tmp"
-    printf '%s\n' "$state" > "$tmp"
-    mv -f -- "$tmp" "$CONFIG_FILE"
+    printf '%s\n' "$content" > "$tmp"
+    mv -f -- "$tmp" "$target"
+}
+
+save_state() {
+    save_file_atomic "$CONFIG_FILE" "$1"
+}
+
+save_battery_state() {
+    save_file_atomic "$BATTERY_FILE" "$1"
 }
 
 main() {
@@ -89,12 +126,28 @@ main() {
             save_state "$state"
             printf 'Turbo Boost: %s. Preferencia guardada para próximos arranques.\n' "$state"
             ;;
+        battery-set)
+            [[ $# == 2 ]] || usage
+            [[ "$2" =~ ^[0-9]{2,3}$ ]] || { printf 'Valor inválido\n' >&2; exit 2; }
+            state=$((10#$2))
+            (( state >= 40 && state <= 100 )) || { printf 'Fuera de rango: 40-100\n' >&2; exit 2; }
+            require_root
+            write_battery_kernel "$state"
+            save_battery_state "$state"
+            printf 'Límite de batería: %s%%. Preferencia guardada para próximos arranques.\n' "$state"
+            ;;
         apply)
             [[ $# == 1 ]] || usage
             require_root
-            state=$(read_saved)
-            write_kernel "$state"
-            printf 'Preferencia restaurada: Turbo Boost %s.\n' "$state"
+            if [[ -f "$CONFIG_FILE" ]]; then
+                state=$(read_saved)
+                write_kernel "$state"
+                printf 'Preferencia restaurada: Turbo Boost %s.\n' "$state"
+            fi
+            if bat=$(read_saved_battery 2>/dev/null); then
+                write_battery_kernel "$bat" || true
+                printf 'Preferencia restaurada: límite de batería %s%%.\n' "$bat"
+            fi
             ;;
         *) usage;;
     esac

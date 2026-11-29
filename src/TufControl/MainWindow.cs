@@ -39,7 +39,7 @@ public sealed class MainWindow : Window
     private Button? _colorPickerBtn;
 
     private readonly DispatcherTimer _timer;
-    private bool _refreshing, _editing, _forceExit;
+    private bool _refreshing, _editing, _forceExit, _syncingUi;
     private Snapshot? _last;
     private AdvancedWindow? _advanced;
     private LightingWindow? _lighting;
@@ -205,11 +205,20 @@ public sealed class MainWindow : Window
         
         // Aura Effect ComboBox
         _auraEffect.ItemsSource = Hardware.Capabilities.AuraModes;
-        if (Hardware.Capabilities.AuraModes.Count > 0) _auraEffect.SelectedIndex = 0;
         _auraEffect.SelectionChanged += async (_, _) =>
         {
-            if (_auraEffect.SelectedItem is string mode)
-                await Hardware.SetLighting(mode, _settings.LastKeyboardColor);
+            if (_syncingUi || _auraEffect.SelectedItem is not string mode) return;
+            var result = await Hardware.SetLighting(mode, _settings.LastKeyboardColor);
+            if (result.Ok)
+            {
+                _settings.LastKeyboardMode = mode;
+                SettingsStore.Save(_settings);
+                _status.Text = $"Aura: {mode} aplicado.";
+            }
+            else
+            {
+                _status.Text = "No se pudo aplicar Aura: " + result.Message;
+            }
         };
         Grid.SetColumn(_auraEffect, 0); kbRow.Children.Add(_auraEffect);
 
@@ -232,16 +241,23 @@ public sealed class MainWindow : Window
         Grid.SetColumn(_colorPickerBtn, 1); kbRow.Children.Add(_colorPickerBtn);
 
         // Brightness ComboBox
-        _auraBrightness.SelectedIndex = 2;
         _auraBrightness.SelectionChanged += async (_, _) =>
         {
-            if (_auraBrightness.SelectedIndex >= 0)
+            if (_syncingUi || _auraBrightness.SelectedIndex < 0) return;
+            var lvl = new[] { "off", "low", "med", "high" }[_auraBrightness.SelectedIndex];
+            var result = await Hardware.SetBrightness(lvl);
+            if (result.Ok)
             {
-                var lvl = new[] { "off", "low", "med", "high" }[_auraBrightness.SelectedIndex];
-                await Hardware.SetBrightness(lvl);
+                _settings.LastBrightness = lvl;
+                SettingsStore.Save(_settings);
+            }
+            else
+            {
+                _status.Text = "No se pudo cambiar brillo: " + result.Message;
             }
         };
         Grid.SetColumn(_auraBrightness, 2); kbRow.Children.Add(_auraBrightness);
+        SyncKeyboardUi();
 
         // Additional / RGB Button
         var btnAuraAdv = new Button
@@ -297,6 +313,40 @@ public sealed class MainWindow : Window
             _telemetry?.Close();
             if (_trayIcon != null) _trayIcon.IsVisible = false;
         };
+    }
+
+    private void SyncKeyboardUi()
+    {
+        _syncingUi = true;
+        try
+        {
+            var modes = Hardware.Capabilities.AuraModes;
+            if (modes.Count > 0)
+            {
+                var modeIdx = -1;
+                for (int i = 0; i < modes.Count; i++)
+                {
+                    if (string.Equals(modes[i], _settings.LastKeyboardMode, StringComparison.Ordinal))
+                    {
+                        modeIdx = i;
+                        break;
+                    }
+                }
+                _auraEffect.SelectedIndex = modeIdx >= 0 ? modeIdx : 0;
+            }
+            _auraBrightness.SelectedIndex = _settings.LastBrightness switch
+            {
+                "off" => 0,
+                "low" => 1,
+                "high" => 3,
+                _ => 2
+            };
+            _currentColorBox.Background = Ui.Brush("#" + _settings.LastKeyboardColor);
+        }
+        finally
+        {
+            _syncingUi = false;
+        }
     }
 
     private void ToggleAutoRefresh()
@@ -522,7 +572,7 @@ public sealed class MainWindow : Window
 
     private async Task CheckAutomaticPowerProfile(Snapshot snapshot)
     {
-        if (!_settings.AutoByPower || _editing || snapshot.AcConnected is not bool power)
+        if ((!_settings.AutoByPower && !_settings.AutoRefreshRate) || _editing || snapshot.AcConnected is not bool power)
         {
             _powerCandidate = null; _powerSamples = 0; return;
         }
@@ -539,23 +589,31 @@ public sealed class MainWindow : Window
             _stablePower = power;
         }
 
-        var name = power ? _settings.AcPreset : _settings.BatteryPreset;
-        var preset = _settings.GetPreset(name);
-        if (!snapshot.AvailableProfiles.Contains(preset.AsusProfile)) return;
-
         _editing = true;
         try
         {
-            var result = await Hardware.SetProfile(preset.AsusProfile);
-            if (!result.Ok) { _status.Text = "Auto: " + result.Message; return; }
+            var parts = new List<string>();
+            if (_settings.AutoByPower)
+            {
+                var name = power ? _settings.AcPreset : _settings.BatteryPreset;
+                var preset = _settings.GetPreset(name);
+                if (snapshot.AvailableProfiles.Contains(preset.AsusProfile))
+                {
+                    var result = await Hardware.SetProfile(preset.AsusProfile);
+                    if (!result.Ok) { _status.Text = "Auto: " + result.Message; return; }
+                    parts.Add($"perfil {name} aplicado");
+                }
+            }
 
             if (_settings.AutoRefreshRate)
             {
                 var targetHz = power ? 144 : 60;
-                _ = Task.Run(() => Hardware.SetScreenRefreshRate(targetHz));
+                var hzRes = await Hardware.SetScreenRefreshRate(targetHz);
+                if (hzRes.Ok) parts.Add($"{targetHz} Hz");
             }
 
-            _status.Text = $"Auto: perfil {name} aplicado" + (_settings.AutoRefreshRate ? (power ? " (144 Hz)" : " (60 Hz)") : "");
+            if (parts.Count > 0)
+                _status.Text = "Auto: " + string.Join(" · ", parts);
         }
         catch (Exception ex) { _status.Text = "Auto: " + ex.Message; }
         finally { _editing = false; await RefreshAsync(); }
@@ -581,7 +639,7 @@ public sealed class MainWindow : Window
             _lighting.Closed += (_, _) =>
             {
                 _settings = SettingsStore.Load();
-                _currentColorBox.Background = Ui.Brush("#" + _settings.LastKeyboardColor);
+                SyncKeyboardUi();
             };
             _lighting.Show(this);
         }

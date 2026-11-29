@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # TUF Control v0.4 - privileged installation only (does not touch GPU settings).
 set -euo pipefail
+export PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+umask 022
 if (( EUID != 0 )); then echo 'Se requieren permisos root.' >&2; exit 1; fi
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 command -v systemctl >/dev/null || { echo 'systemd no encontrado.' >&2; exit 1; }

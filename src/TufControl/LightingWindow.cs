@@ -133,7 +133,27 @@ internal sealed class LightingWindow : Window
         Content = new ScrollViewer { Content = outer };
 
         var curSettings = SettingsStore.Load();
-        SetHexColor(!string.IsNullOrEmpty(curSettings.LastKeyboardColor) ? curSettings.LastKeyboardColor : "00E5FF");
+        SetHexColor(curSettings.LastKeyboardColor);
+        _brightness.SelectedIndex = curSettings.LastBrightness switch
+        {
+            "off" => 0,
+            "low" => 1,
+            "high" => 3,
+            _ => 2
+        };
+        if (caps.AuraModes.Count > 0)
+        {
+            var idx = -1;
+            for (int i = 0; i < caps.AuraModes.Count; i++)
+            {
+                if (string.Equals(caps.AuraModes[i], curSettings.LastKeyboardMode, StringComparison.Ordinal))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            _effect.SelectedIndex = idx >= 0 ? idx : 0;
+        }
     }
 
     private static Grid CreateSliderRow(string name, Slider slider, TextBlock label, string accentHex)
@@ -201,7 +221,17 @@ internal sealed class LightingWindow : Window
         {
             var level = new[] { "off", "low", "med", "high" }[_brightness.SelectedIndex];
             var result = await Hardware.SetBrightness(level);
-            _status.Text = result.Ok ? "Brillo actualizado." : "Error: " + result.Message;
+            if (result.Ok)
+            {
+                var cur = SettingsStore.Load();
+                cur.LastBrightness = level;
+                SettingsStore.Save(cur);
+                _status.Text = "Brillo actualizado.";
+            }
+            else
+            {
+                _status.Text = "Error: " + result.Message;
+            }
         }
         catch (Exception ex) { _status.Text = "Error: " + ex.Message; }
         finally { _working = false; _brightnessApply.IsEnabled = true; }

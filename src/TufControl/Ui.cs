@@ -27,7 +27,11 @@ internal static class Ui
     public static readonly IBrush Warning = Brush("#FF9F0A");
     public static readonly IBrush Hot = Brush("#FF453A");
 
-    public static IBrush Brush(string hex) => new SolidColorBrush(Color.Parse(hex));
+    public static IBrush Brush(string hex)
+    {
+        try { return new SolidColorBrush(Color.Parse(hex)); }
+        catch { return new SolidColorBrush(Color.Parse("#0A84FF")); }
+    }
 
     public static TextBlock Label(string text, double size = 12, IBrush? color = null, bool bold = false) =>
         new() { Text = text, FontSize = size, Foreground = color ?? Text,

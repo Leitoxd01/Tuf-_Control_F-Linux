@@ -21,7 +21,7 @@ internal sealed class TelemetryWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var outer = Ui.V(13); outer.Margin = new Thickness(17);
         outer.Children.Add(Ui.Heading("MONITOREO EN TIEMPO REAL"));
-        outer.Children.Add(Ui.Secondary("Hasta 5 minutos de historial · lecturas cada 5 segundos · solo lectura"));
+        outer.Children.Add(Ui.Secondary("Hasta 3,5 minutos de historial · lecturas cada 3,5 segundos · solo lectura"));
         var temp = Ui.V(8);
         temp.Children.Add(Ui.Heading("CPU (celeste) · SSD más caliente (naranja) · GPU activa (verde)"));
         temp.Children.Add(_temps);

@@ -8,8 +8,50 @@ namespace TufControl;
 
 internal static class Program
 {
+    private static FileStream? _instanceLock;
+
     [STAThread]
-    public static void Main(string[] args) => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        if (!AcquireSingleInstanceLock())
+            return;
+
+        try
+        {
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        finally
+        {
+            _instanceLock?.Dispose();
+        }
+    }
+
+    private static bool AcquireSingleInstanceLock()
+    {
+        try
+        {
+            var runtimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+            var dir = !string.IsNullOrWhiteSpace(runtimeDir) && Directory.Exists(runtimeDir)
+                ? runtimeDir
+                : Path.GetTempPath();
+            var lockPath = Path.Combine(dir, $"tuf-control-{Environment.UserName}.lock");
+            _instanceLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            if (OperatingSystem.IsLinux())
+            {
+                try { File.SetUnixFileMode(lockPath, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+                catch { /* best effort */ }
+            }
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
+    }
 
     private static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<TufApp>()
         .UsePlatformDetect()

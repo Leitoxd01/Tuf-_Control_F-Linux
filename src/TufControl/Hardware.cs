@@ -84,12 +84,26 @@ internal static class Hardware
         catch { return null; }
     }
 
+    private static readonly string[] TrustedBinDirs = { "/usr/bin", "/usr/local/bin", "/usr/sbin", "/bin", "/sbin" };
+
+    private static string ResolveExecutable(string executable)
+    {
+        if (Path.IsPathRooted(executable)) return executable;
+        foreach (var dir in TrustedBinDirs)
+        {
+            var candidate = Path.Combine(dir, executable);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return executable;
+    }
+
     public static CommandResult Run(string executable, int timeoutMs = 5000, params string[] arguments)
     {
         try
         {
+            var resolved = ResolveExecutable(executable);
             using var p = new Process();
-            p.StartInfo = new ProcessStartInfo(executable)
+            p.StartInfo = new ProcessStartInfo(resolved)
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -193,13 +207,23 @@ internal static class Hardware
         => RunAsync("pkexec", 120000, Helper, "turbo", enabled ? "on" : "off");
 
     public static Task<CommandResult> SetBatteryLimit(int limit)
-        => RunAsync("pkexec", 120000, Helper, "battery", limit.ToString(CultureInfo.InvariantCulture));
+    {
+        if (limit is < 40 or > 100)
+            return Task.FromResult(new CommandResult(false, "", "Límite de batería fuera de rango (40-100)."));
+        return RunAsync("pkexec", 120000, Helper, "battery", limit.ToString(CultureInfo.InvariantCulture));
+    }
 
     public static Task<CommandResult> SetProfile(string profile)
-        => RunAsync("asusctl", 20000, "profile", "set", profile);
+    {
+        if (profile is not ("LowPower" or "Balanced" or "Performance" or "Quiet" or "Custom"))
+            return Task.FromResult(new CommandResult(false, "", "Perfil de energía inválido."));
+        return RunAsync("asusctl", 20000, "profile", "set", profile);
+    }
 
     public static async Task<CommandResult> SetScreenRefreshRate(int hz)
     {
+        if (hz is not (60 or 144))
+            return new CommandResult(false, "", "Frecuencia de pantalla no válida (solo 60 o 144 Hz).");
         var r = await RunAsync("kscreen-doctor", 5000, $"output.eDP-1.mode.1920x1080@{hz}");
         if (!r.Ok)
             r = await RunAsync("kscreen-doctor", 5000, $"output.1.mode.1920x1080@{hz}");

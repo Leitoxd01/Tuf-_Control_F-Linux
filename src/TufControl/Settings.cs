@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace TufControl;
 
@@ -44,20 +45,50 @@ internal static class SettingsStore
         {
             if (!File.Exists(SettingsFile)) return new AppSettings();
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new AppSettings();
-            settings.Cool ??= new Preset { AsusProfile = "Balanced" };
-            settings.Balanced ??= new Preset { AsusProfile = "Balanced" };
-            settings.Gaming ??= new Preset { AsusProfile = "Performance" };
-            return settings;
+            return Sanitize(settings);
         }
         catch { return new AppSettings(); }
     }
 
+    private static AppSettings Sanitize(AppSettings settings)
+    {
+        settings.Cool ??= new Preset { AsusProfile = "Balanced" };
+        settings.Balanced ??= new Preset { AsusProfile = "Balanced" };
+        settings.Gaming ??= new Preset { AsusProfile = "Performance" };
+        settings.Cool.AsusProfile = ValidProfile(settings.Cool.AsusProfile, "Balanced");
+        settings.Balanced.AsusProfile = ValidProfile(settings.Balanced.AsusProfile, "Balanced");
+        settings.Gaming.AsusProfile = ValidProfile(settings.Gaming.AsusProfile, "Performance");
+        if (settings.AcPreset is not ("Fresco" or "Equilibrado" or "Gaming")) settings.AcPreset = "Gaming";
+        if (settings.BatteryPreset is not ("Fresco" or "Equilibrado" or "Gaming")) settings.BatteryPreset = "Fresco";
+        if (string.IsNullOrWhiteSpace(settings.LastKeyboardColor) || !Regex.IsMatch(settings.LastKeyboardColor, "^[a-fA-F0-9]{6}$"))
+            settings.LastKeyboardColor = "00D4FF";
+        if (string.IsNullOrWhiteSpace(settings.LastKeyboardMode))
+            settings.LastKeyboardMode = "Static";
+        if (settings.LastBrightness is not ("off" or "low" or "med" or "high"))
+            settings.LastBrightness = "med";
+        return settings;
+    }
+
+    private static string ValidProfile(string? profile, string fallback) =>
+        profile is "LowPower" or "Balanced" or "Performance" or "Quiet" or "Custom" ? profile : fallback;
+
     public static void Save(AppSettings settings)
     {
+        Sanitize(settings);
         Directory.CreateDirectory(ConfigDirectory);
-        var file = SettingsFile + ".tmp";
-        File.WriteAllText(file, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(file, SettingsFile, true);
+        if (OperatingSystem.IsLinux())
+        {
+            try { File.SetUnixFileMode(ConfigDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+            catch { /* best effort */ }
+        }
+        var tempFile = Path.Combine(ConfigDirectory, ".settings." + Path.GetRandomFileName());
+        File.WriteAllText(tempFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
+        if (OperatingSystem.IsLinux())
+        {
+            try { File.SetUnixFileMode(tempFile, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+            catch { /* best effort */ }
+        }
+        File.Move(tempFile, SettingsFile, true);
     }
 
     // Only manages this application's own autostart entry; never changes system-wide services.
