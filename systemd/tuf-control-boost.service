@@ -1,6 +1,9 @@
 [Unit]
 Description=Restaurar preferencias de Turbo Boost y límite de batería de TUF Control
-After=systemd-udev-trigger.service tuned.service tuned-ppd.service power-profiles-daemon.service asusd.service
+DefaultDependencies=no
+After=multi-user.target systemd-udev-trigger.service
+Before=shutdown.target
+Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
