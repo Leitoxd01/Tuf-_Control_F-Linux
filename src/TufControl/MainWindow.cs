@@ -15,11 +15,11 @@ public sealed class MainWindow : Window
     private readonly TextBlock _titleModo = Ui.Label("Modo: Consultando…", 12.5, Ui.Text, true);
     private readonly TextBlock _cpuMetrics = Ui.Label("CPU: —  Fan: —", 11.5, Ui.Muted);
     
-    private readonly TextBlock _titleGpu = Ui.Label("Modo de GPU: RTX 3050", 12.5, Ui.Text, true);
+    private readonly TextBlock _titleGpu = Ui.Label($"GPU: {Hardware.GpuLabel}", 12.5, Ui.Text, true);
     private readonly TextBlock _gpuMetrics = Ui.Label("GPU: —  Fan: —", 11.5, Ui.Muted);
 
     private readonly TextBlock _titleScreen = Ui.Label("Pantalla: 1080p", 12.5, Ui.Text, true);
-    private readonly TextBlock _screenMetrics = Ui.Label("Auto: Inactivo", 11.5, Ui.Muted);
+    private readonly TextBlock _screenMetrics = Ui.Label("Pantalla: Detectando…", 11.5, Ui.Muted);
 
     private readonly TextBlock _titleBattery = Ui.Label("Batería: —", 12.5, Ui.Text, true);
     private readonly TextBlock _batteryMetrics = Ui.Label("Límite: —", 11.5, Ui.Muted);
@@ -31,6 +31,7 @@ public sealed class MainWindow : Window
     private Button? _btnScreenAuto, _btnScreen60, _btnScreen144;
     private Button? _btnBat60, _btnBat80, _btnBat100;
     private Button? _btnBoostOn, _btnBoostOff;
+    private int _lowHz, _highHz;
 
     // Keyboard Aura controls
     private readonly ComboBox _auraEffect = new() { Width = 115, Height = 32 };
@@ -52,7 +53,7 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "TUF Control — ASUS TUF F15 FX506HC";
+        Title = $"TUF Control — {Hardware.ModelName}";
         Background = Ui.Bg;
         Width = 470;
         Height = 740;
@@ -68,7 +69,7 @@ public sealed class MainWindow : Window
         var titleStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         titleStack.Children.Add(new TextBlock { Text = "🛡️", FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
         titleStack.Children.Add(new TextBlock { Text = "TUF Control", FontSize = 13, FontWeight = FontWeight.Bold, Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Center });
-        titleStack.Children.Add(new TextBlock { Text = "— ASUS TUF F15 (FX506HC)", FontSize = 12, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center });
+        titleStack.Children.Add(new TextBlock { Text = Hardware.ModelName, FontSize = 12, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center });
         topHeader.Children.Add(titleStack);
 
         var topButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -130,11 +131,12 @@ public sealed class MainWindow : Window
         Grid.SetColumn(btnEco, 0); gridGpu.Children.Add(btnEco);
 
         _btnBoostOff = Ui.GButton(Icons.Lock, "Boost Off");
-        _btnBoostOff.Click += async (_, _) => await ApplyChange(() => Hardware.SetTurbo(false), "Intel Turbo Boost desactivado.");
+        var _boostLabel = Hardware.CpuName.Contains("Intel", StringComparison.OrdinalIgnoreCase) ? "Turbo Boost" : "Boost";
+        _btnBoostOff.Click += async (_, _) => await ApplyChange(() => Hardware.SetTurbo(false), $"{_boostLabel} desactivado.");
         Grid.SetColumn(_btnBoostOff, 1); gridGpu.Children.Add(_btnBoostOff);
 
         _btnBoostOn = Ui.GButton(Icons.Lightning, "Boost On");
-        _btnBoostOn.Click += async (_, _) => await ApplyChange(() => Hardware.SetTurbo(true), "Intel Turbo Boost activado.");
+        _btnBoostOn.Click += async (_, _) => await ApplyChange(() => Hardware.SetTurbo(true), $"{_boostLabel} activado.");
         Grid.SetColumn(_btnBoostOn, 2); gridGpu.Children.Add(_btnBoostOn);
 
         secGpu.Children.Add(gridGpu);
@@ -151,15 +153,19 @@ public sealed class MainWindow : Window
         Grid.SetColumn(_btnScreenAuto, 0); gridScreen.Children.Add(_btnScreenAuto);
 
         _btnScreen60 = Ui.GButton(Icons.Display, "60Hz", 44, 15);
-        _btnScreen60.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(60), "Pantalla configurada a 60 Hz");
+        _btnScreen60.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(_lowHz), $"Pantalla configurada a {_lowHz} Hz");
         Grid.SetColumn(_btnScreen60, 1); gridScreen.Children.Add(_btnScreen60);
 
         _btnScreen144 = Ui.GButton(Icons.Lightning, "144Hz", 44, 15);
-        _btnScreen144.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(144), "Pantalla configurada a 144 Hz");
+        _btnScreen144.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(_highHz), $"Pantalla configurada a {_highHz} Hz");
         Grid.SetColumn(_btnScreen144, 2); gridScreen.Children.Add(_btnScreen144);
 
         secScreen.Children.Add(gridScreen);
         root.Children.Add(Ui.Card(secScreen));
+
+        // Default Hz values; updated in Opened after display detection
+        _lowHz = 60;
+        _highHz = 144;
 
         // 4. BATERÍA (LÍMITE DE CARGA)
         var secBattery = Ui.V(6);
@@ -292,6 +298,18 @@ public sealed class MainWindow : Window
         Opened += async (_, _) =>
         {
             SetupTrayIcon();
+
+            // Update screen Hz buttons from detected display
+            var disp = Hardware.Display;
+            _lowHz = disp.LowHz;
+            _highHz = disp.HighHz;
+            if (_btnScreen60?.Content is StackPanel sp60 && sp60.Children.OfType<TextBlock>().FirstOrDefault() is { } tb60)
+                tb60.Text = $"{_lowHz}Hz";
+            if (_btnScreen144?.Content is StackPanel sp144 && sp144.Children.OfType<TextBlock>().FirstOrDefault() is { } tb144)
+                tb144.Text = $"{_highHz}Hz";
+            if (_btnScreen60 != null && disp.LowHz == disp.HighHz)
+                _btnScreen60.IsVisible = false;
+
             _timer.Start();
             await RefreshAsync();
         };
@@ -370,7 +388,7 @@ public sealed class MainWindow : Window
         {
             _trayIcon = new TrayIcon
             {
-                ToolTipText = "TUF Control — ASUS TUF F15",
+                ToolTipText = $"TUF Control — {Hardware.ModelName}",
                 IsVisible = true
             };
 
@@ -413,12 +431,12 @@ public sealed class MainWindow : Window
 
             menu.Add(new NativeMenuItemSeparator());
 
-            var item60 = new NativeMenuItem("Pantalla: 60 Hz");
-            item60.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(60), "Pantalla a 60 Hz");
+            var item60 = new NativeMenuItem($"Pantalla: {_lowHz} Hz");
+            item60.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(_lowHz), $"Pantalla a {_lowHz} Hz");
             menu.Add(item60);
 
-            var item144 = new NativeMenuItem("Pantalla: 144 Hz");
-            item144.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(144), "Pantalla a 144 Hz");
+            var item144 = new NativeMenuItem($"Pantalla: {_highHz} Hz");
+            item144.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(_highHz), $"Pantalla a {_highHz} Hz");
             menu.Add(item144);
 
             menu.Add(new NativeMenuItemSeparator());
@@ -477,7 +495,10 @@ public sealed class MainWindow : Window
 
             // 2. GPU METRICS
             var isGpuSuspended = s.GpuRuntime == "suspended";
-            _titleGpu.Text = $"Modo de GPU: {(isGpuSuspended ? "RTX 3050 (Ahorro / Reposo)" : "RTX 3050 (Activa)")}";
+            if (s.GpuRuntime == "desconocido")
+                _titleGpu.Text = $"GPU: {Hardware.GpuLabel}";
+            else
+                _titleGpu.Text = $"GPU: {Hardware.GpuLabel}{(isGpuSuspended ? " (Reposo)" : " (Activa)")}";
             _gpuMetrics.Text = isGpuSuspended ? "GPU: Reposo  Fan: 0 RPM" : $"GPU: {FormatTemp(s.Gpu)}  Fan: {(s.GpuFan.HasValue ? $"{s.GpuFan} RPM" : "0 RPM")}";
             _gpuMetrics.Foreground = isGpuSuspended ? Ui.Muted : Ui.TempBrush(s.Gpu);
 
@@ -607,7 +628,7 @@ public sealed class MainWindow : Window
 
             if (_settings.AutoRefreshRate)
             {
-                var targetHz = power ? 144 : 60;
+                var targetHz = power ? _highHz : _lowHz;
                 var hzRes = await Hardware.SetScreenRefreshRate(targetHz);
                 if (hzRes.Ok) parts.Add($"{targetHz} Hz");
             }

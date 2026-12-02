@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TUF Control v0.5: build/stage before modifying installed application.
+# TUF Control: build/stage before modifying installed application.
 # Run without sudo; sudo is only requested if system helpers are not yet installed.
 set -euo pipefail
 if (( EUID == 0 )); then
@@ -33,7 +33,7 @@ fi
 STAGE="$(mktemp -d "${APPROOT}/.tuf-control-stage.XXXXXXXX")"
 trap '[[ -d "$STAGE" ]] && rm -rf -- "$STAGE"' EXIT
 
-echo 'Compilando TUF Control v0.5 (sin modificar la versión instalada)...'
+echo 'Compilando TUF Control (sin modificar la versión instalada)...'
 dotnet publish "$ROOT/src/TufControl/TufControl.csproj" -c Release -r linux-x64 --self-contained false -o "$STAGE"
 [[ -f "$STAGE/TufControl.dll" ]] || { echo 'Fallo de compilación: versión previa intacta.' >&2; exit 1; }
 
@@ -74,7 +74,7 @@ cat > "$DESKTOP/tuf-control.desktop" <<EOF2
 Version=1.0
 Type=Application
 Name=TUF Control
-GenericName=Control ASUS TUF
+GenericName=Control ASUS TUF / ROG
 Comment=Control de rendimiento, energía, pantalla, RGB y batería
 Exec=${BIN}/tuf-control
 Icon=tuf-control
@@ -92,7 +92,7 @@ if command -v kbuildsycoca6 >/dev/null 2>&1; then
 fi
 
 printf '\n======================================================\n'
-printf '  TUF Control v0.5 instalado con éxito.\n'
+printf '  TUF Control instalado con éxito.\n'
 printf '  Ejecutable: %s/tuf-control\n' "$BIN"
 if [[ -d "$BACKUP" ]]; then printf '  Respaldo anterior en: %s\n' "$BACKUP"; fi
 printf '======================================================\n\n'

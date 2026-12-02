@@ -14,9 +14,9 @@ internal sealed class ProfilesWindow : Window
     private readonly ComboBox _gaming;
     private readonly CheckBox _auto = new() { Content = "Cambiar de perfil al conectar/desconectar el cargador" };
     private readonly CheckBox _applyStart = new() { Content = "Aplicar el perfil correspondiente al abrir la aplicación" };
-    private readonly CheckBox _autostart = new() { Content = "Iniciar TUF Control al arrancar KDE" };
+    private readonly CheckBox _autostart = new() { Content = "Iniciar TUF Control al iniciar sesión" };
     private readonly CheckBox _minimizeToTray = new() { Content = "Minimizar a la bandeja del sistema (System Tray) al cerrar" };
-    private readonly CheckBox _autoRefresh = new() { Content = "Ajustar pantalla automáticamente (60 Hz con batería / 144 Hz con cargador)" };
+    private readonly CheckBox _autoRefresh = new() { Content = "Ajustar frecuencia de pantalla automáticamente (batería / cargador)" };
     private readonly ComboBox _ac = new() { ItemsSource = new[] { "Fresco", "Equilibrado", "Gaming" }, Width = 144 };
     private readonly ComboBox _battery = new() { ItemsSource = new[] { "Fresco", "Equilibrado", "Gaming" }, Width = 144 };
     private readonly TextBlock _status = Ui.Secondary("Los perfiles no modifican GPU, ventiladores ni límites PL1/PL2.");

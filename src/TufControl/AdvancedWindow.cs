@@ -39,7 +39,7 @@ internal sealed class AdvancedWindow : Window
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var left = Ui.V(2);
         left.Children.Add(Ui.Label("FANS + POWER", 20, Ui.Text, true));
-        left.Children.Add(Ui.Secondary("ASUS TUF F15 · Panel avanzado · Intel Core i5-11400H"));
+        left.Children.Add(Ui.Secondary($"{Hardware.ModelName} · Panel avanzado · {Hardware.CpuName}"));
         top.Children.Add(left);
         var close = Ui.Button("Cerrar"); close.Click += (_, _) => Close();
         Grid.SetColumn(close, 1); top.Children.Add(close);
@@ -56,7 +56,7 @@ internal sealed class AdvancedWindow : Window
         cpu.Children.Add(actions);
         _boostOn.Click += async (_, _) => await SetBoost(true);
         _boostOff.Click += async (_, _) => await SetBoost(false);
-        var note = Ui.Secondary("Desactivar Boost puede bajar el calor y limitar el rendimiento de CPU. La preferencia se guarda y se restaura al arrancar Nobara.");
+        var note = Ui.Secondary("Desactivar Boost puede bajar el calor y limitar el rendimiento de CPU. La preferencia se guarda y se restaura en cada arranque.");
         cpu.Children.Add(note);
         outer.Children.Add(Ui.Card(cpu));
 
@@ -67,7 +67,7 @@ internal sealed class AdvancedWindow : Window
         Grid.SetColumn(_gpuMetric, 1); fanGrid.Children.Add(_gpuMetric);
         fans.Children.Add(fanGrid);
         fans.Children.Add(_fanInfo);
-        fans.Children.Add(Ui.Secondary("El firmware controla automáticamente la ventilación. En tu FX506HC, asusctl no publica la interfaz FanCurves, por lo que esta app no escribirá curvas ni velocidades manuales."));
+        fans.Children.Add(Ui.Secondary("El firmware controla automáticamente la ventilación. En este equipo, asusctl no publica la interfaz FanCurves, por lo que esta app no escribirá curvas ni velocidades manuales."));
         var detect = Ui.Button("Detectar soporte de curvas ASUS");
         detect.Click += async (_, _) =>
         {
@@ -102,7 +102,7 @@ internal sealed class AdvancedWindow : Window
         Ui.Select(_boostOff, s.TurboEnabled == false);
         _cpuMetric.Text = $"CPU: {(s.CpuFan.HasValue ? $"{s.CpuFan} RPM" : "sin lectura")}";
         _gpuMetric.Text = $"GPU: {(s.GpuFan.HasValue ? $"{s.GpuFan} RPM" : "sin lectura")}";
-        _fanInfo.Text = s.Capabilities.FanCurves ? "Interfaz FanCurves detectada: edición deshabilitada por seguridad." : "Curvas CPU/GPU: no compatibles con asusctl en este FX506HC.";
+        _fanInfo.Text = s.Capabilities.FanCurves ? "Interfaz FanCurves detectada: edición deshabilitada por seguridad." : "Curvas CPU/GPU: no compatibles con asusctl en este equipo.";
         var rapl = Directory.Exists("/sys/class/powercap/intel-rapl");
         _powerInfo.Text = rapl ? "Intel RAPL detectado · modo solo lectura en v0.2"
             : "Intel RAPL no detectado · límites de potencia no disponibles";
@@ -112,8 +112,9 @@ internal sealed class AdvancedWindow : Window
     private async Task SetBoost(bool enabled)
     {
         if (_working || _last?.TurboEnabled is null || !Hardware.BoostControlInstalled) return;
-        var confirmation = new ConfirmWindow("Intel Turbo Boost",
-            (enabled ? "¿Activar" : "¿Desactivar") + " Turbo Boost del Intel i5-11400H?\n\n" +
+        var cpuShort = string.Join(" ", Hardware.CpuName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(3));
+        var confirmation = new ConfirmWindow("CPU Boost",
+            $"{(enabled ? "¿Activar" : "¿Desactivar")} Turbo Boost / CPB de {cpuShort}?\n\n" +
             (enabled ? "El procesador podrá alcanzar frecuencias más altas y generar más calor."
                 : "El procesador limitará los picos de frecuencia; puede reducir temperaturas y FPS.") +
             "\n\nKDE solicitará autorización. La elección se conservará tras reiniciar.", "Aplicar");

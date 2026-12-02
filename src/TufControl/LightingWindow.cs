@@ -52,7 +52,7 @@ internal sealed class LightingWindow : Window
         var outer = Ui.V(13); outer.Margin = new Thickness(16);
         outer.Children.Add(Ui.Heading("ILUMINACIÓN ASUS AURA"));
         var caps = Hardware.Capabilities;
-        outer.Children.Add(Ui.Secondary("Personaliza los colores y efectos del teclado RGB de tu TUF F15"));
+        outer.Children.Add(Ui.Secondary("Personaliza los colores y efectos del teclado RGB de tu equipo ASUS"));
 
         // BRIGHTNESS CARD
         var bright = Ui.V(9);

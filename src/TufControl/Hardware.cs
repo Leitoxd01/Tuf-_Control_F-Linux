@@ -10,6 +10,8 @@ internal sealed record CommandResult(bool Ok, string Output, string Error)
     public string Message => Ok ? Output : (string.IsNullOrWhiteSpace(Error) ? "No disponible" : Error);
 }
 
+internal sealed record DisplayInfo(bool Supported, string Backend, string OutputName, string Resolution, int LowHz, int HighHz);
+
 internal sealed record HardwareCapabilities(bool Aura, bool Backlight, bool FanCurves, IReadOnlyList<string> AuraModes);
 
 internal sealed record Snapshot(
@@ -22,14 +24,230 @@ internal sealed record Snapshot(
 
 internal static class Hardware
 {
-    private const string NvidiaRuntime = "/sys/bus/pci/devices/0000:01:00.0/power/runtime_status";
     private const string IntelTurbo = "/sys/devices/system/cpu/intel_pstate/no_turbo";
     private const string GenericTurbo = "/sys/devices/system/cpu/cpufreq/boost";
     private const string Helper = "/usr/local/libexec/tuf-control-helper";
     private const string BoostCommand = "/usr/local/bin/tuf-control-boost";
     private const string SavedBoost = "/etc/tuf-control/boost.state";
+    private static readonly Lazy<string> LazyModelName = new(DetectModelName);
+    private static readonly Lazy<string> LazyCpuName = new(DetectCpuName);
+    private static readonly Lazy<(string? RuntimePath, string Label)> LazyGpu = new(DetectDiscreteGpu);
+    private static readonly Lazy<DisplayInfo> LazyDisplay = new(DetectDisplay);
     private static readonly Lazy<HardwareCapabilities> Features = new(DetectFeatures);
     private static readonly Lazy<IReadOnlyList<string>> Profiles = new(DetectProfiles);
+
+    public static string ModelName => LazyModelName.Value;
+    public static string CpuName => LazyCpuName.Value;
+    public static string GpuLabel => LazyGpu.Value.Label;
+    public static DisplayInfo Display => LazyDisplay.Value;
+
+    private static string DetectModelName()
+    {
+        var product = Read("/sys/class/dmi/id/product_name");
+        if (!string.IsNullOrWhiteSpace(product))
+            return product;
+        return "ASUS TUF / ROG";
+    }
+
+    private static string DetectCpuName()
+    {
+        try
+        {
+            if (File.Exists("/proc/cpuinfo"))
+            {
+                foreach (var line in File.ReadLines("/proc/cpuinfo"))
+                {
+                    if (line.StartsWith("model name", StringComparison.Ordinal))
+                    {
+                        var idx = line.IndexOf(':');
+                        if (idx > 0) return line[(idx + 1)..].Trim();
+                    }
+                }
+            }
+        }
+        catch { }
+        return "Procesador";
+    }
+
+    private static (string? RuntimePath, string Label) DetectDiscreteGpu()
+    {
+        string? nvidiaPath = null;
+        string? amdDiscretePath = null;
+        try
+        {
+            foreach (var dev in Directory.GetDirectories("/sys/bus/pci/devices"))
+            {
+                var cls = Read(Path.Combine(dev, "class")) ?? "";
+                if (!cls.StartsWith("0x0300", StringComparison.OrdinalIgnoreCase) &&
+                    !cls.StartsWith("0x0302", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var vendor = Read(Path.Combine(dev, "vendor")) ?? "";
+                var bootVga = Read(Path.Combine(dev, "boot_vga"));
+                var runtime = Path.Combine(dev, "power", "runtime_status");
+                if (vendor.Equals("0x10de", StringComparison.OrdinalIgnoreCase))
+                {
+                    nvidiaPath = runtime;
+                    break;
+                }
+                if (vendor.Equals("0x1002", StringComparison.OrdinalIgnoreCase) && bootVga == "0")
+                    amdDiscretePath = runtime;
+            }
+        }
+        catch { }
+
+        var path = nvidiaPath ?? amdDiscretePath;
+        var label = nvidiaPath != null ? "GPU NVIDIA" : amdDiscretePath != null ? "GPU AMD" : "GPU";
+        if (nvidiaPath != null)
+        {
+            var nv = Run("nvidia-smi", 2500, "--query-gpu=name", "--format=csv,noheader");
+            if (nv.Ok && !string.IsNullOrWhiteSpace(nv.Output))
+                label = nv.Output.Split('\n')[0].Trim();
+        }
+        return (path, label);
+    }
+
+    private static DisplayInfo DetectDisplay()
+    {
+        // 1. KDE Plasma (kscreen-doctor)
+        var kd = Run("kscreen-doctor", 3000, "-o");
+        if (kd.Ok && !string.IsNullOrWhiteSpace(kd.Output))
+        {
+            var info = ParseKscreenDoctor(kd.Output);
+            if (info != null) return info;
+        }
+
+        // 2. X11 (xrandr)
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+        {
+            var xr = Run("xrandr", 3000, "--query");
+            if (xr.Ok && !string.IsNullOrWhiteSpace(xr.Output))
+            {
+                var info = ParseXrandr(xr.Output);
+                if (info != null) return info;
+            }
+        }
+
+        // 3. Hyprland (hyprctl)
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")))
+        {
+            var hc = Run("hyprctl", 2500, "monitors");
+            if (hc.Ok && !string.IsNullOrWhiteSpace(hc.Output))
+            {
+                var info = ParseHyprctl(hc.Output);
+                if (info != null) return info;
+            }
+        }
+
+        return new DisplayInfo(false, "none", "eDP-1", "1920x1080", 60, 144);
+    }
+
+    private static DisplayInfo? ParseKscreenDoctor(string output)
+    {
+        var clean = Regex.Replace(output, @"\x1B\[[0-9;]*[mK]", "");
+        string? currentOut = null, bestOut = null, bestRes = null;
+        var rates = new List<int>();
+        var bestRates = new List<int>();
+
+        foreach (var raw in clean.Split('\n'))
+        {
+            var line = raw.Trim();
+            var outMatch = Regex.Match(line, @"^Output:\s+\d+\s+(\S+)");
+            if (outMatch.Success)
+            {
+                if (currentOut != null && bestOut == null && rates.Count > 0)
+                {
+                    bestOut = currentOut;
+                    bestRates = new List<int>(rates);
+                }
+                currentOut = outMatch.Groups[1].Value;
+                rates.Clear();
+                if (currentOut.StartsWith("eDP", StringComparison.OrdinalIgnoreCase))
+                    bestOut = currentOut;
+                continue;
+            }
+            if (currentOut == null) continue;
+            var modeMatches = Regex.Matches(line, @"(\d{3,4}x\d{3,4})@(\d+(?:\.\d+)?)(\*?)");
+            foreach (Match m in modeMatches)
+            {
+                var res = m.Groups[1].Value;
+                if (int.TryParse(m.Groups[2].Value.Split('.')[0], out var hz) && hz >= 30 && hz <= 480)
+                {
+                    if (m.Groups[3].Value == "*" || bestRes == null)
+                        bestRes = res;
+                    if (res == bestRes && !rates.Contains(hz))
+                        rates.Add(hz);
+                }
+            }
+            if (currentOut == bestOut && rates.Count > 0)
+                bestRates = new List<int>(rates);
+        }
+
+        if (bestOut == null || bestRes == null || bestRates.Count == 0) return null;
+        bestRates.Sort();
+        var low = bestRates.FirstOrDefault(r => r >= 48 && r <= 75);
+        if (low == 0) low = bestRates[0];
+        var high = bestRates[^1];
+        if (high == low && bestRates.Count > 1) low = bestRates[0];
+        return new DisplayInfo(true, "kscreen-doctor", bestOut, bestRes, low, high);
+    }
+
+    private static DisplayInfo? ParseXrandr(string output)
+    {
+        string? currentOut = null, bestOut = null, bestRes = null;
+        var rates = new List<int>();
+        foreach (var raw in output.Split('\n'))
+        {
+            var outMatch = Regex.Match(raw, @"^(\S+)\s+connected\b");
+            if (outMatch.Success)
+            {
+                if (bestOut != null && bestRes != null && rates.Count > 0) break;
+                currentOut = outMatch.Groups[1].Value;
+                if (currentOut.StartsWith("eDP", StringComparison.OrdinalIgnoreCase) || bestOut == null)
+                {
+                    bestOut = currentOut;
+                    bestRes = null;
+                    rates.Clear();
+                }
+                continue;
+            }
+            if (currentOut != null && currentOut == bestOut)
+            {
+                var modeMatch = Regex.Match(raw, @"^\s+(\d{3,4}x\d{3,4})\s+(.+)$");
+                if (modeMatch.Success)
+                {
+                    var res = modeMatch.Groups[1].Value;
+                    var rest = modeMatch.Groups[2].Value;
+                    if (rest.Contains('*') || bestRes == null)
+                    {
+                        if (bestRes != res) rates.Clear();
+                        bestRes = res;
+                        foreach (Match rm in Regex.Matches(rest, @"(\d+(?:\.\d+)?)"))
+                        {
+                            if (int.TryParse(rm.Groups[1].Value.Split('.')[0], out var hz) && hz >= 30 && hz <= 480 && !rates.Contains(hz))
+                                rates.Add(hz);
+                        }
+                    }
+                }
+            }
+        }
+        if (bestOut == null || bestRes == null || rates.Count == 0) return null;
+        rates.Sort();
+        var low = rates.FirstOrDefault(r => r >= 48 && r <= 75);
+        if (low == 0) low = rates[0];
+        var high = rates[^1];
+        return new DisplayInfo(true, "xrandr", bestOut, bestRes, low, high);
+    }
+
+    private static DisplayInfo? ParseHyprctl(string output)
+    {
+        var m = Regex.Match(output, @"Monitor\s+(\S+)\s+\(ID[^)]*\):\s*\n\s*(\d+x\d+)@(\d+)");
+        if (!m.Success) return null;
+        var outName = m.Groups[1].Value;
+        var res = m.Groups[2].Value;
+        var curHz = int.TryParse(m.Groups[3].Value, out var h) ? h : 144;
+        var high = Math.Max(curHz, 120);
+        return new DisplayInfo(true, "hyprctl", outName, res, 60, high);
+    }
     private static HardwareCapabilities DetectFeatures()
     {
         var info = Run("asusctl", 6000, "info", "--show-supported");
@@ -147,18 +365,29 @@ internal static class Hardware
                     NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
                 var fan = Regex.Match(line, @"([0-9]+)\s*RPM");
                 int? rpm = fan.Success && int.TryParse(fan.Groups[1].Value, out var r) ? r : null;
+                // Intel CPU: paquete completo
                 if (block.StartsWith("coretemp") && line.Contains("Package id") && t.HasValue) cpu = t;
+                // AMD CPU (Ryzen): Tctl o Tdie del bloque k10temp
+                if (block.StartsWith("k10temp") && cpu == null && t.HasValue &&
+                    (line.Contains("Tctl:") || line.Contains("Tdie:"))) cpu = t;
                 if (block.StartsWith("nvme") && line.Contains("Composite:") && t.HasValue) disks.Add(t.Value);
                 if (block.StartsWith("asus") && line.Contains("cpu_fan:") && rpm.HasValue) cpuFan = rpm;
                 if (block.StartsWith("asus") && line.Contains("gpu_fan:") && rpm.HasValue) gpuFan = rpm;
+                // AMD discrete GPU: temperatura edge desde el bloque amdgpu en sensors
+                if (block.StartsWith("amdgpu") && line.Contains("edge:") && t.HasValue && gpu == null) gpu = t;
             }
         }
-        var runtime = Read(NvidiaRuntime) ?? "desconocido";
-        if (runtime == "active")
+        var gpuRuntimePath = LazyGpu.Value.RuntimePath;
+        var runtime = (gpuRuntimePath != null ? Read(gpuRuntimePath) : null) ?? "desconocido";
+        if (runtime == "active" && gpuRuntimePath != null)
         {
-            var n = Run("nvidia-smi", 2500, "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits");
-            if (n.Ok && double.TryParse(n.Output.Split('\n').FirstOrDefault(), NumberStyles.Any,
-                    CultureInfo.InvariantCulture, out var nv)) gpu = nv;
+            if (GpuLabel.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
+            {
+                // NVIDIA: consultar temperatura vía nvidia-smi
+                var n = Run("nvidia-smi", 2500, "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits");
+                if (n.Ok && double.TryParse(n.Output.Split('\n').FirstOrDefault(), NumberStyles.Any,
+                        CultureInfo.InvariantCulture, out var nv)) gpu = nv;
+            }
         }
 
         var profileOutput = Run("asusctl", 3500, "profile", "get");
@@ -222,17 +451,28 @@ internal static class Hardware
 
     public static async Task<CommandResult> SetScreenRefreshRate(int hz)
     {
-        if (hz is not (60 or 144))
-            return new CommandResult(false, "", "Frecuencia de pantalla no válida (solo 60 o 144 Hz).");
-        var r = await RunAsync("kscreen-doctor", 5000, $"output.eDP-1.mode.1920x1080@{hz}");
-        if (!r.Ok)
-            r = await RunAsync("kscreen-doctor", 5000, $"output.1.mode.1920x1080@{hz}");
-        return r;
+        if (hz < 24 || hz > 500)
+            return new CommandResult(false, "", "Frecuencia de pantalla fuera de rango válido (24–500 Hz).");
+        var disp = Display;
+        if (!disp.Supported)
+            return new CommandResult(false, "", "No se detectó información de pantalla. No es posible cambiar la frecuencia.");
+        return disp.Backend switch
+        {
+            "kscreen-doctor" => await RunAsync("kscreen-doctor", 5000,
+                $"output.{disp.OutputName}.mode.{disp.Resolution}@{hz}"),
+            "xrandr" => await RunAsync("xrandr", 5000,
+                "--output", disp.OutputName, "--mode", disp.Resolution, "--rate", hz.ToString()),
+            "hyprctl" => await RunAsync("hyprctl", 5000,
+                "keyword", "monitor", $"{disp.OutputName},{disp.Resolution}@{hz},auto,1"),
+            _ => new CommandResult(false, "", $"Backend de pantalla desconocido: {disp.Backend}.")
+        };
     }
 
     public static CommandResult FanSupport()
         => new(Capabilities.FanCurves, Capabilities.FanCurves ? "Interfaz FanCurves disponible" :
-            "El FX506HC no expone xyz.ljones.FanCurves a través de asusctl.", "");
+            "Este equipo no expone xyz.ljones.FanCurves a través de asusctl.", "");
+
+    public static string? GpuRuntimePath => LazyGpu.Value.RuntimePath;
 
     public static Task<CommandResult> SetBrightness(string level)
     {

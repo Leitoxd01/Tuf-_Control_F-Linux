@@ -106,6 +106,6 @@ internal static class SettingsStore
         File.WriteAllText(AutostartFile,
             "[Desktop Entry]\nType=Application\nName=TUF Control\n" +
             "Exec=\"" + launch + "\"\nTerminal=false\n" +
-            "X-GNOME-Autostart-enabled=true\nOnlyShowIn=KDE;\n");
+            "X-GNOME-Autostart-enabled=true\n");
     }
 }

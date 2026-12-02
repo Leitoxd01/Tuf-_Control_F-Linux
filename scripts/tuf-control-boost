@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# TUF Control: gestor sencillo y persistente del estado de Intel Turbo Boost.
+# TUF Control: gestor sencillo y persistente del estado de Intel/AMD Turbo Boost.
+# - Intel usa intel_pstate/no_turbo (1=desactivado, 0=activado).
+# - AMD Ryzen usa cpufreq/boost (0=desactivado, 1=activado). El soporte es automático:
+#   si no existe intel_pstate/no_turbo se usa cpufreq/boost, que cubre AMD Ryzen.
 set -euo pipefail
 export PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 umask 022
