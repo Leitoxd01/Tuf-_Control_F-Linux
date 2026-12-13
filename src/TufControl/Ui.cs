@@ -126,18 +126,28 @@ internal static class Ui
         }
     }
 
-    public static Grid SectionHeader(string svgIcon, string title, Control rightControl)
+    public static Grid SectionHeader(string svgIcon, Control titleControl, Control rightControl)
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 6) };
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 6) };
+        var left = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
         if (!string.IsNullOrEmpty(svgIcon))
-            left.Children.Add(Icons.Create(svgIcon, 13, Muted));
-        left.Children.Add(new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = Text, VerticalAlignment = VerticalAlignment.Center });
+        {
+            var icon = Icons.Create(svgIcon, 13, Muted);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            left.Children.Add(icon);
+        }
+        titleControl.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(titleControl, 1);
+        left.Children.Add(titleControl);
         grid.Children.Add(left);
+        rightControl.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(rightControl, 1);
         grid.Children.Add(rightControl);
         return grid;
     }
+
+    public static Grid SectionHeader(string svgIcon, string title, Control rightControl) =>
+        SectionHeader(svgIcon, new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = Text, TextWrapping = TextWrapping.Wrap }, rightControl);
 
     public static TextBlock Secondary(string s) => Label(s, 11, Muted);
     public static Border Divider() => new() { Background = Border, Height = 1, Margin = new Thickness(0, 2) };

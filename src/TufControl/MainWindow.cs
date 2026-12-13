@@ -93,9 +93,7 @@ public sealed class MainWindow : Window
 
         // 1. MODO DE RENDIMIENTO (CPU & FANS)
         var secModo = Ui.V(6);
-        secModo.Children.Add(Ui.SectionHeader(Icons.Speedometer, "", _cpuMetrics));
-        // Replace header title with dynamic _titleModo
-        ((StackPanel)((Grid)secModo.Children[0]).Children[0]).Children[1] = _titleModo;
+        secModo.Children.Add(Ui.SectionHeader(Icons.Speedometer, _titleModo, _cpuMetrics));
 
         var gridModo = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 6 };
         var btnQuiet = Ui.GButton(Icons.Bicycle, "Silencio");
@@ -122,8 +120,7 @@ public sealed class MainWindow : Window
 
         // 2. MODO DE GPU & BOOST
         var secGpu = Ui.V(6);
-        secGpu.Children.Add(Ui.SectionHeader(Icons.Rocket, "", _gpuMetrics));
-        ((StackPanel)((Grid)secGpu.Children[0]).Children[0]).Children[1] = _titleGpu;
+        secGpu.Children.Add(Ui.SectionHeader(Icons.Rocket, _titleGpu, _gpuMetrics));
 
         var gridGpu = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 6 };
         var btnEco = Ui.GButton(Icons.Leaf, "Fresco / Eco");
@@ -144,8 +141,7 @@ public sealed class MainWindow : Window
 
         // 3. PANTALLA (TASA DE REFRESCO)
         var secScreen = Ui.V(6);
-        secScreen.Children.Add(Ui.SectionHeader(Icons.Display, "", _screenMetrics));
-        ((StackPanel)((Grid)secScreen.Children[0]).Children[0]).Children[1] = _titleScreen;
+        secScreen.Children.Add(Ui.SectionHeader(Icons.Display, _titleScreen, _screenMetrics));
 
         var gridScreen = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 6 };
         _btnScreenAuto = Ui.GButton(Icons.Sync, "Automático", 44, 15);
@@ -169,8 +165,7 @@ public sealed class MainWindow : Window
 
         // 4. BATERÍA (LÍMITE DE CARGA)
         var secBattery = Ui.V(6);
-        secBattery.Children.Add(Ui.SectionHeader(Icons.Shield, "", _batteryMetrics));
-        ((StackPanel)((Grid)secBattery.Children[0]).Children[0]).Children[1] = _titleBattery;
+        secBattery.Children.Add(Ui.SectionHeader(Icons.Shield, _titleBattery, _batteryMetrics));
 
         var gridBat = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 6 };
         _btnBat60 = Ui.GButton(Icons.Shield, "60% Cuidado", 44, 15);
