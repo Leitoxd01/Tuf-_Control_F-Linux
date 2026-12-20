@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TUF Control
+Comment=Rendimiento, pantalla, batería e iluminación ASUS
+Exec=tuf-control
+Icon=tuf-control
+StartupWMClass=tuf-control
+Terminal=false
+Categories=Settings;

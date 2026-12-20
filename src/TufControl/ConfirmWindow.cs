@@ -9,6 +9,7 @@ internal sealed class ConfirmWindow : Window
 {
     public ConfirmWindow(string title, string message, string acceptText = "Confirmar")
     {
+        Icon = AppLogo.Icon;
         Title = title;
         Width = 415;
         SizeToContent = SizeToContent.Height;

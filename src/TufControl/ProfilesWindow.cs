@@ -26,6 +26,7 @@ internal sealed class ProfilesWindow : Window
     {
         _draft = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(current)) ?? new AppSettings();
         _onSave = onSave;
+        Icon = AppLogo.Icon;
         Title = "TUF Control · Perfiles y automatización";
         Background = Ui.Bg; Width = 560; Height = 760; MinWidth = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

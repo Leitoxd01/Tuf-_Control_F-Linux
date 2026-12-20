@@ -16,6 +16,7 @@ internal sealed class TelemetryWindow : Window
 
     public TelemetryWindow()
     {
+        Icon = AppLogo.Icon;
         Title = "TUF Control · Monitoreo"; Background = Ui.Bg;
         Width = 665; Height = 545; MinWidth = 620;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

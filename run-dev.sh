@@ -1,4 +1,5 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-exec dotnet run --project "$ROOT/src/TufControl/TufControl.csproj"
+cd "$(dirname "$0")"
+./build.sh
+exec ./iniciar.sh "$@"

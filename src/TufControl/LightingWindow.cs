@@ -44,6 +44,7 @@ internal sealed class LightingWindow : Window
 
     public LightingWindow()
     {
+        Icon = AppLogo.Icon;
         Title = "TUF Control · Aura RGB";
         Background = Ui.Bg;
         Width = 520; Height = 740; MinWidth = 460; MinHeight = 600;

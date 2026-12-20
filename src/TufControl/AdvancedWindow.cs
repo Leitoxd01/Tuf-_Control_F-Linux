@@ -30,6 +30,7 @@ internal sealed class AdvancedWindow : Window
         Height = 730;
         MinWidth = 575;
         MinHeight = 520;
+        Icon = AppLogo.Icon;
         Title = "TUF Control · Fans + Power";
         Background = Ui.Bg;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

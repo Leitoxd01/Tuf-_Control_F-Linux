@@ -7,9 +7,12 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>TufControl</AssemblyName>
     <RootNamespace>TufControl</RootNamespace>
-    <Version>0.5.0</Version>
+    <Version>0.7.0</Version>
+
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../tuf-control.png" LogicalName="TufControl.Logo.png" />
+    <EmbeddedResource Include="../../icons/64.png" LogicalName="TufControl.Tray.png" />
     <PackageReference Include="Avalonia" Version="11.3.22" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />

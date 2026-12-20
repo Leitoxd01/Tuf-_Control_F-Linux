@@ -35,9 +35,9 @@ internal sealed class AppSettings
 
 internal static class SettingsStore
 {
-    private static string ConfigDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "tuf-control");
+    private static string ConfigDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "tuf-control-rust");
     private static string SettingsFile => Path.Combine(ConfigDirectory, "settings.json");
-    private static string AutostartFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "autostart", "tuf-control.desktop");
+    private static string AutostartFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "autostart", "tuf-control-rust.desktop");
 
     public static AppSettings Load()
     {
@@ -47,7 +47,7 @@ internal static class SettingsStore
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new AppSettings();
             return Sanitize(settings);
         }
-        catch { return new AppSettings(); }
+        catch (Exception ex) { Diagnostics.Error("ajustes", ex.GetType().Name); return new AppSettings(); }
     }
 
     private static AppSettings Sanitize(AppSettings settings)
@@ -72,23 +72,62 @@ internal static class SettingsStore
     private static string ValidProfile(string? profile, string fallback) =>
         profile is "LowPower" or "Balanced" or "Performance" or "Quiet" or "Custom" ? profile : fallback;
 
+    private static string Engine(params string[] args)
+    {
+        var result = Hardware.Run(Path.Combine(AppContext.BaseDirectory, "tuf-control-rs"), 5000, args);
+        if (!result.Ok) throw new IOException(result.Message);
+        return result.Output;
+    }
+
+    public static string Backup() => Engine("--backup");
+    public static string ListBackups() => Engine("--list");
+
+    public static void Restore(string name)
+    {
+        var json = Engine("--read-backup", name);
+        using var document = JsonDocument.Parse(json);
+        if (!document.RootElement.TryGetProperty("Balanced", out _) ||
+            !document.RootElement.TryGetProperty("Gaming", out _))
+            throw new InvalidDataException("Copia incompatible");
+        var settings = JsonSerializer.Deserialize<AppSettings>(json) ?? throw new InvalidDataException();
+        Save(settings);
+        SetAutostart(settings.StartWithDesktop);
+    }
+
     public static void Save(AppSettings settings)
     {
         Sanitize(settings);
-        Directory.CreateDirectory(ConfigDirectory);
-        if (OperatingSystem.IsLinux())
+        if (new DirectoryInfo(ConfigDirectory).LinkTarget != null)
+            throw new IOException("El directorio de configuración es un enlace.");
+        Directory.CreateDirectory(ConfigDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.SetUnixFileMode(ConfigDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+        if (File.Exists(SettingsFile))
         {
-            try { File.SetUnixFileMode(ConfigDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
-            catch { /* best effort */ }
+            if (new FileInfo(SettingsFile).LinkTarget != null) throw new IOException("Ajustes enlazados");
+            if (File.ReadAllText(SettingsFile) == json) return;
+            Backup();
         }
-        var tempFile = Path.Combine(ConfigDirectory, ".settings." + Path.GetRandomFileName());
-        File.WriteAllText(tempFile, JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
-        if (OperatingSystem.IsLinux())
+        WritePrivate(SettingsFile, json);
+    }
+
+    private static void WritePrivate(string path, string contents)
+    {
+        string temp = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
+        using (var file = new FileStream(temp, new FileStreamOptions
         {
-            try { File.SetUnixFileMode(tempFile, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
-            catch { /* best effort */ }
+            Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+        }))
+        {
+            try
+            {
+                file.Write(System.Text.Encoding.UTF8.GetBytes(contents));
+                file.Flush(true);
+                File.Move(temp, path, true);
+            }
+            finally { File.Delete(temp); }
         }
-        File.Move(tempFile, SettingsFile, true);
     }
 
     // Only manages this application's own autostart entry; never changes system-wide services.
@@ -100,10 +139,12 @@ internal static class SettingsStore
             return;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(AutostartFile)!);
-        var launch = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "tuf-control");
+        var launch = Path.Combine(AppContext.BaseDirectory, "TufControl");
+        if (launch.Any(char.IsControl) || launch.IndexOfAny(new[] { '$', '%', '`', '"', (char)92 }) >= 0)
+            throw new IOException("Usa una ruta simple para activar el inicio automático.");
         // Desktop Exec fields are not shell commands; escape backslashes and quotes.
         launch = launch.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        File.WriteAllText(AutostartFile,
+        WritePrivate(AutostartFile,
             "[Desktop Entry]\nType=Application\nName=TUF Control\n" +
             "Exec=\"" + launch + "\"\nTerminal=false\n" +
             "X-GNOME-Autostart-enabled=true\n");

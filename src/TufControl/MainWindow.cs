@@ -53,6 +53,7 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
+        Icon = AppLogo.Icon;
         Title = $"TUF Control — {Hardware.ModelName}";
         Background = Ui.Bg;
         Width = 470;
@@ -67,7 +68,7 @@ public sealed class MainWindow : Window
         // TOP APP HEADER (G-Helper Style)
         var topHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var titleStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        titleStack.Children.Add(new TextBlock { Text = "🛡️", FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+        titleStack.Children.Add(new Avalonia.Controls.Image { Source = AppLogo.Header(), Width = 26, Height = 26, VerticalAlignment = VerticalAlignment.Center });
         titleStack.Children.Add(new TextBlock { Text = "TUF Control", FontSize = 13, FontWeight = FontWeight.Bold, Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Center });
         titleStack.Children.Add(new TextBlock { Text = Hardware.ModelName, FontSize = 12, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center });
         topHeader.Children.Add(titleStack);
@@ -213,7 +214,7 @@ public sealed class MainWindow : Window
             if (result.Ok)
             {
                 _settings.LastKeyboardMode = mode;
-                SettingsStore.Save(_settings);
+                if (!SaveCurrentSettings()) return;
                 _status.Text = $"Aura: {mode} aplicado.";
             }
             else
@@ -250,7 +251,7 @@ public sealed class MainWindow : Window
             if (result.Ok)
             {
                 _settings.LastBrightness = lvl;
-                SettingsStore.Save(_settings);
+                if (!SaveCurrentSettings()) return;
             }
             else
             {
@@ -294,24 +295,14 @@ public sealed class MainWindow : Window
         {
             SetupTrayIcon();
 
-            // Update screen Hz buttons from detected display
-            var disp = Hardware.Display;
-            _lowHz = disp.LowHz;
-            _highHz = disp.HighHz;
-            if (_btnScreen60?.Content is StackPanel sp60 && sp60.Children.OfType<TextBlock>().FirstOrDefault() is { } tb60)
-                tb60.Text = $"{_lowHz}Hz";
-            if (_btnScreen144?.Content is StackPanel sp144 && sp144.Children.OfType<TextBlock>().FirstOrDefault() is { } tb144)
-                tb144.Text = $"{_highHz}Hz";
-            if (_btnScreen60 != null && disp.LowHz == disp.HighHz)
-                _btnScreen60.IsVisible = false;
-
+            SyncDisplay();
             _timer.Start();
             await RefreshAsync();
         };
 
         Closing += (sender, e) =>
         {
-            if (!_forceExit && _settings.MinimizeToTray)
+            if (!_forceExit && _settings.MinimizeToTray && _trayIcon is { IsVisible: true })
             {
                 e.Cancel = true;
                 Hide();
@@ -362,10 +353,21 @@ public sealed class MainWindow : Window
         }
     }
 
+    private bool SaveCurrentSettings()
+    {
+        try { SettingsStore.Save(_settings); return true; }
+        catch (Exception ex)
+        {
+            _settings = SettingsStore.Load();
+            _status.Text = "No se pudo guardar la configuración. " + ex.Message;
+            return false;
+        }
+    }
+
     private void ToggleAutoRefresh()
     {
         _settings.AutoRefreshRate = !_settings.AutoRefreshRate;
-        SettingsStore.Save(_settings);
+        if (!SaveCurrentSettings()) return;
         UpdateAutoRefreshUI();
         _status.Text = _settings.AutoRefreshRate ? "Ajuste automático de Hz activado." : "Ajuste automático de Hz desactivado.";
     }
@@ -383,16 +385,10 @@ public sealed class MainWindow : Window
         {
             _trayIcon = new TrayIcon
             {
+                Icon = AppLogo.Tray(),
                 ToolTipText = $"TUF Control — {Hardware.ModelName}",
-                IsVisible = true
+                IsVisible = false
             };
-
-            var iconPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                ".local", "share", "icons", "hicolor", "512x512", "apps", "tuf-control.png");
-            if (System.IO.File.Exists(iconPath))
-            {
-                _trayIcon.Icon = new WindowIcon(iconPath);
-            }
 
             var menu = new NativeMenu();
 
@@ -455,9 +451,32 @@ public sealed class MainWindow : Window
 
             var trayIcons = new TrayIcons { _trayIcon };
             TrayIcon.SetIcons(Application.Current!, trayIcons);
+            _trayIcon.IsVisible = true;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Diagnostics.Error("bandeja", ex.GetType().Name);
+            _trayIcon = null;
+        }
     }
+
+    private void SyncDisplay()
+    {
+            // Update screen Hz buttons from detected display
+            var disp = Hardware.Display;
+            _lowHz = disp.LowHz;
+            _highHz = disp.HighHz;
+            if (_btnScreen60?.Content is StackPanel sp60 && sp60.Children.OfType<TextBlock>().FirstOrDefault() is { } tb60)
+                tb60.Text = $"{_lowHz}Hz";
+            if (_btnScreen144?.Content is StackPanel sp144 && sp144.Children.OfType<TextBlock>().FirstOrDefault() is { } tb144)
+                tb144.Text = $"{_highHz}Hz";
+            if (_btnScreen60 != null) _btnScreen60.IsVisible = disp.LowHz != disp.HighHz;
+
+    }
+
+    private DateTimeOffset _lastSample = DateTimeOffset.UtcNow;
+    private bool _readFailed;
+    internal static bool NeedsRecovery(TimeSpan elapsed) => elapsed.TotalSeconds > 12 || elapsed.TotalSeconds < 0;
 
     public async Task RefreshAsync()
     {
@@ -466,7 +485,22 @@ public sealed class MainWindow : Window
         Snapshot? snapshot = null;
         try
         {
-            var s = await Task.Run(Hardware.Collect);
+            var resume = NeedsRecovery(DateTimeOffset.UtcNow - _lastSample);
+            var s = await Task.Run(() => Hardware.Collect(resume));
+            _lastSample = DateTimeOffset.UtcNow;
+            if (resume)
+            {
+                _powerCandidate = null;
+                _powerSamples = 0;
+                _history.Clear();
+                SyncDisplay();
+                _syncingUi = true;
+                try { _auraEffect.ItemsSource = s.Capabilities.AuraModes; }
+                finally { _syncingUi = false; }
+                SyncKeyboardUi();
+            }
+            if (_readFailed) _status.Text = "Lectura de sensores recuperada.";
+            _readFailed = false;
             snapshot = s;
             _last = s;
 
@@ -538,7 +572,7 @@ public sealed class MainWindow : Window
             if (_telemetry is { IsVisible: true }) _telemetry.Update(_history);
             if (_advanced is { IsVisible: true }) _advanced.Update(s);
         }
-        catch (Exception ex) { _status.Text = "Error al actualizar: " + ex.Message; }
+        catch (Exception ex) { Diagnostics.Error("lectura", ex.GetType().Name); _readFailed = true; _powerCandidate = null; _powerSamples = 0; _status.Text = "Error al actualizar: " + ex.Message; }
         finally { _refreshing = false; }
         if (snapshot is not null) await CheckAutomaticPowerProfile(snapshot);
     }

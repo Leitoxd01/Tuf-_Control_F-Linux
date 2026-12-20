@@ -13,15 +13,76 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            Diagnostics.Error("aplicación", e.ExceptionObject.GetType().Name);
+        try { Run(args); }
+        catch (Exception ex)
+        {
+            Diagnostics.Error("inicio", ex.GetType().Name);
+            Console.Error.WriteLine(ex.Message);
+            Environment.ExitCode = 1;
+        }
+    }
+
+    private static void Run(string[] args)
+    {
+        if (args is ["--registro"]) { Console.WriteLine(Diagnostics.LogPath); return; }
+        if (args is ["--copias"]) { Console.WriteLine(SettingsStore.ListBackups()); return; }
+        if (args is ["--respaldo"]) { Console.WriteLine(SettingsStore.Backup()); return; }
+        if (args.SequenceEqual(new[] { "--probar-reanudacion" }))
+        {
+            try
+            {
+                if (MainWindow.NeedsRecovery(TimeSpan.FromSeconds(4)) ||
+                    !MainWindow.NeedsRecovery(TimeSpan.FromMinutes(1))) throw new Exception("Intervalo inválido");
+                var before = Hardware.Collect();
+                var after = Hardware.Collect(true);
+                Console.WriteLine($"Recuperación simulada. CPU {before.Cpu} → {after.Cpu} °C");
+            }
+            finally { SensorReader.Stop(); }
+            return;
+        }
+        if (args.SequenceEqual(new[] { "--medir" }))
+        {
+            try
+            {
+                var samples = new List<double>();
+                for (int i = 0; i < 33; i++)
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var sample = Hardware.Collect();
+                    if (i >= 3) samples.Add(watch.Elapsed.TotalMilliseconds);
+                }
+                samples.Sort();
+                Console.WriteLine($"30 lecturas, mediana {(samples[14]+samples[15])/2:F2} ms");
+            }
+            finally { SensorReader.Stop(); }
+            return;
+        }
+        if (args.SequenceEqual(new[] { "--diagnostico" }))
+        {
+            var s = Hardware.Collect();
+            SensorReader.Stop();
+            Console.WriteLine($"CPU {s.Cpu} °C | RPM {s.CpuFan}/{s.GpuFan} | SSD {s.Disks.Count} | {s.Profile} | Batería {s.BatteryLevel}%");
+            return;
+        }
         if (!AcquireSingleInstanceLock())
             return;
 
         try
         {
+            if (args is ["--restaurar", var name])
+            {
+                SettingsStore.Restore(name);
+                Console.WriteLine("Configuración restaurada.");
+                return;
+            }
+            if (args.Length > 0) throw new ArgumentException("Opción desconocida o incompleta.");
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         finally
         {
+            SensorReader.Stop();
             _instanceLock?.Dispose();
         }
     }
@@ -31,30 +92,30 @@ internal static class Program
         try
         {
             var runtimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-            var dir = !string.IsNullOrWhiteSpace(runtimeDir) && Directory.Exists(runtimeDir)
-                ? runtimeDir
-                : Path.GetTempPath();
-            var lockPath = Path.Combine(dir, $"tuf-control-{Environment.UserName}.lock");
-            _instanceLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            if (OperatingSystem.IsLinux())
+            if (string.IsNullOrWhiteSpace(runtimeDir) || !Path.IsPathFullyQualified(runtimeDir)
+                || new DirectoryInfo(runtimeDir).LinkTarget != null
+                || (File.GetUnixFileMode(runtimeDir) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+                throw new IOException("Directorio de sesión no válido");
+            var lockPath = Path.Combine(runtimeDir, $"tuf-control-{Environment.UserName}.lock");
+            if (new FileInfo(lockPath).LinkTarget != null) throw new IOException("Bloqueo no válido");
+            _instanceLock = new FileStream(lockPath, new FileStreamOptions
             {
-                try { File.SetUnixFileMode(lockPath, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
-                catch { /* best effort */ }
-            }
+                Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+            });
             return true;
         }
-        catch (IOException)
+        catch (Exception ex)
         {
+            Console.Error.WriteLine("Cierra otras instancias y verifica la sesión. " + ex.Message);
+            Environment.ExitCode = 1;
             return false;
-        }
-        catch
-        {
-            return true;
         }
     }
 
     private static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<TufApp>()
         .UsePlatformDetect()
+        .With(new X11PlatformOptions { WmClass = "tuf-control" })
         .WithInterFont()
         .LogToTrace();
 }
@@ -63,6 +124,7 @@ public sealed class TufApp : Application
 {
     public override void Initialize()
     {
+        Name = "TUF Control";
         Styles.Add(new FluentTheme());
         RequestedThemeVariant = ThemeVariant.Dark;
     }

@@ -28,13 +28,12 @@ internal static class Hardware
     private const string GenericTurbo = "/sys/devices/system/cpu/cpufreq/boost";
     private const string Helper = "/usr/local/libexec/tuf-control-helper";
     private const string BoostCommand = "/usr/local/bin/tuf-control-boost";
-    private const string SavedBoost = "/etc/tuf-control/boost.state";
     private static readonly Lazy<string> LazyModelName = new(DetectModelName);
     private static readonly Lazy<string> LazyCpuName = new(DetectCpuName);
     private static readonly Lazy<(string? RuntimePath, string Label)> LazyGpu = new(DetectDiscreteGpu);
-    private static readonly Lazy<DisplayInfo> LazyDisplay = new(DetectDisplay);
-    private static readonly Lazy<HardwareCapabilities> Features = new(DetectFeatures);
-    private static readonly Lazy<IReadOnlyList<string>> Profiles = new(DetectProfiles);
+    private static Lazy<DisplayInfo> LazyDisplay = new(DetectDisplay);
+    private static Lazy<HardwareCapabilities> Features = new(DetectFeatures);
+    private static Lazy<IReadOnlyList<string>> Profiles = new(DetectProfiles);
 
     public static string ModelName => LazyModelName.Value;
     public static string CpuName => LazyCpuName.Value;
@@ -312,7 +311,7 @@ internal static class Hardware
             var candidate = Path.Combine(dir, executable);
             if (File.Exists(candidate)) return candidate;
         }
-        return executable;
+        throw new FileNotFoundException("No se encontró la herramienta en rutas del sistema", executable);
     }
 
     public static CommandResult Run(string executable, int timeoutMs = 5000, params string[] arguments)
@@ -335,48 +334,44 @@ internal static class Hardware
             if (!p.WaitForExit(timeoutMs))
             {
                 try { p.Kill(entireProcessTree: true); } catch { /* already exited */ }
+                Diagnostics.Error(Path.GetFileName(executable), "timeout");
                 return new(false, "", $"Tiempo de espera agotado: {Path.GetFileName(executable)}");
             }
             Task.WaitAll(stdoutTask, stderrTask);
+            if (p.ExitCode != 0) Diagnostics.Error(Path.GetFileName(executable), $"exit={p.ExitCode}");
             return new(p.ExitCode == 0, stdoutTask.Result.Trim(), stderrTask.Result.Trim());
         }
-        catch (Exception ex) { return new(false, "", ex.Message); }
+        catch (Exception ex) { Diagnostics.Error(Path.GetFileName(executable), ex.GetType().Name); return new(false, "", ex.Message); }
     }
 
     public static async Task<CommandResult> RunAsync(string executable, int timeoutMs = 120000, params string[] arguments)
         => await Task.Run(() => Run(executable, timeoutMs, arguments));
 
-    public static Snapshot Collect()
+    private static string Engine => Path.Combine(AppContext.BaseDirectory, "tuf-control-rs");
+
+    public static Snapshot Collect(bool resume = false)
     {
-        double? cpu = null, gpu = null;
-        int? cpuFan = null, gpuFan = null;
-        var disks = new List<double>();
-        var sensorText = Run("sensors", 3500);
-        var block = "";
-        if (sensorText.Ok)
+        var fields = SensorReader.Read(Engine, resume);
+        if (resume)
         {
-            foreach (var line in sensorText.Output.Split('\n'))
-            {
-                if (line.Length > 0 && !char.IsWhiteSpace(line[0]) &&
-                    !line.StartsWith("Adapter:", StringComparison.Ordinal) && !line.Contains(':'))
-                    block = line.Trim();
-                var temperature = Regex.Match(line, @"\+([0-9]+(?:\.[0-9]+)?)\s*°C");
-                double? t = temperature.Success && double.TryParse(temperature.Groups[1].Value,
-                    NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
-                var fan = Regex.Match(line, @"([0-9]+)\s*RPM");
-                int? rpm = fan.Success && int.TryParse(fan.Groups[1].Value, out var r) ? r : null;
-                // Intel CPU: paquete completo
-                if (block.StartsWith("coretemp") && line.Contains("Package id") && t.HasValue) cpu = t;
-                // AMD CPU (Ryzen): Tctl o Tdie del bloque k10temp
-                if (block.StartsWith("k10temp") && cpu == null && t.HasValue &&
-                    (line.Contains("Tctl:") || line.Contains("Tdie:"))) cpu = t;
-                if (block.StartsWith("nvme") && line.Contains("Composite:") && t.HasValue) disks.Add(t.Value);
-                if (block.StartsWith("asus") && line.Contains("cpu_fan:") && rpm.HasValue) cpuFan = rpm;
-                if (block.StartsWith("asus") && line.Contains("gpu_fan:") && rpm.HasValue) gpuFan = rpm;
-                // AMD discrete GPU: temperatura edge desde el bloque amdgpu en sensors
-                if (block.StartsWith("amdgpu") && line.Contains("edge:") && t.HasValue && gpu == null) gpu = t;
-            }
+            var display = new Lazy<DisplayInfo>(DetectDisplay);
+            var features = new Lazy<HardwareCapabilities>(DetectFeatures);
+            var profiles = new Lazy<IReadOnlyList<string>>(DetectProfiles);
+            _ = display.Value;
+            _ = features.Value;
+            _ = profiles.Value;
+            LazyDisplay = display;
+            Features = features;
+            Profiles = profiles;
         }
+        static int? Value(string field) => int.TryParse(field.Split(' ')[0], out var v) ? v : null;
+        static double? Temperature(string field) =>
+            double.TryParse(field.Trim().Split(' ')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+        var cpu = Temperature(fields[0]);
+        var cpuFan = Value(fields[1]);
+        var gpuFan = Value(fields[2]);
+        var disks = fields[3].Split('/').Select(Temperature).OfType<double>().ToList();
+        double? gpu = null;
         var gpuRuntimePath = LazyGpu.Value.RuntimePath;
         var runtime = (gpuRuntimePath != null ? Read(gpuRuntimePath) : null) ?? "desconocido";
         if (runtime == "active" && gpuRuntimePath != null)
@@ -390,63 +385,43 @@ internal static class Hardware
             }
         }
 
-        var profileOutput = Run("asusctl", 3500, "profile", "get");
-        var match = Regex.Match(profileOutput.Output, @"Active profile:\s*(\w+)");
-        var profile = match.Success ? match.Groups[1].Value : "No disponible";
+        var profile = fields[4] switch
+        {
+            "low-power" => "LowPower", "balanced" => "Balanced", "performance" => "Performance",
+            _ => Regex.Match(Run("asusctl", 3500, "profile", "get").Output, @"Active profile:\s*(\w+)").Groups[1].Value
+        };
         var allowedProfiles = Profiles.Value;
-
-        int? percent = null, threshold = null;
-        var batteryState = "No disponible";
-        var supported = false;
-        try
-        {
-            foreach (var dir in Directory.GetDirectories("/sys/class/power_supply", "BAT*"))
-            {
-                var c = Read(Path.Combine(dir, "capacity"));
-                if (int.TryParse(c, out var capacity)) percent = capacity;
-                batteryState = Read(Path.Combine(dir, "status")) ?? "No disponible";
-                var control = Path.Combine(dir, "charge_control_end_threshold");
-                supported = File.Exists(control);
-                if (int.TryParse(Read(control), out var current)) threshold = current;
-                break;
-            }
-        }
-        catch { /* no sysfs available */ }
-
-        string turboPath = "", driver = Read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver") ?? "Desconocido";
-        bool? turbo = null;
-        var it = Read(IntelTurbo);
-        if (it is "0" or "1") { turboPath = IntelTurbo; turbo = it == "0"; }
-        else
-        {
-            var gen = Read(GenericTurbo);
-            if (gen is "0" or "1") { turboPath = GenericTurbo; turbo = gen == "1"; }
-        }
-        var saved = Read(SavedBoost);
+        int? percent = Value(fields[6]), threshold = Value(fields[7]);
+        var batteryState = fields[13];
+        var supported = fields[14] == "true";
+        string driver = fields[15];
+        bool? turbo = fields[5] switch { "Activo" => true, "Inactivo" => false, _ => null };
+        var turboPath = !turbo.HasValue ? "" : fields[17] == "intel" ? IntelTurbo : GenericTurbo;
+        var saved = fields[16];
         bool? savedTurbo = saved switch { "on" => true, "off" => false, _ => null };
         return new Snapshot(cpu, gpu, cpuFan, gpuFan, disks, runtime, profile, allowedProfiles,
             percent, batteryState, threshold, supported, turbo, savedTurbo, turboPath, driver,
-            "No consultado", ReadAc(), Capabilities,
-            Capabilities.Backlight ? Run("asusctl", 2500, "leds", "get").Output : "No disponible");
+            "No consultado", fields[8] switch { "Conectado" => true, "Batería" => false, _ => ReadAc() }, Capabilities,
+            Capabilities.Backlight ? fields[10] : "No disponible");
     }
 
     public static bool HelperInstalled => File.Exists(Helper);
     public static bool BoostControlInstalled => HelperInstalled && File.Exists(BoostCommand);
     public static Task<CommandResult> SetTurbo(bool enabled)
-        => RunAsync("pkexec", 120000, Helper, "turbo", enabled ? "on" : "off");
+        => RunAsync(Engine, 125000, "--apply", "turbo", enabled ? "on" : "off");
 
     public static Task<CommandResult> SetBatteryLimit(int limit)
     {
         if (limit is < 40 or > 100)
             return Task.FromResult(new CommandResult(false, "", "Límite de batería fuera de rango (40-100)."));
-        return RunAsync("pkexec", 120000, Helper, "battery", limit.ToString(CultureInfo.InvariantCulture));
+        return RunAsync(Engine, 125000, "--apply", "battery", limit.ToString(CultureInfo.InvariantCulture));
     }
 
     public static Task<CommandResult> SetProfile(string profile)
     {
         if (profile is not ("LowPower" or "Balanced" or "Performance" or "Quiet" or "Custom"))
             return Task.FromResult(new CommandResult(false, "", "Perfil de energía inválido."));
-        return RunAsync("asusctl", 20000, "profile", "set", profile);
+        return RunAsync(Engine, 20000, "--apply", "profile", profile);
     }
 
     public static async Task<CommandResult> SetScreenRefreshRate(int hz)
@@ -456,6 +431,8 @@ internal static class Hardware
         var disp = Display;
         if (!disp.Supported)
             return new CommandResult(false, "", "No se detectó información de pantalla. No es posible cambiar la frecuencia.");
+        if (hz != disp.LowHz && hz != disp.HighHz)
+            return new(false, "", "La frecuencia no corresponde a la pantalla detectada.");
         return disp.Backend switch
         {
             "kscreen-doctor" => await RunAsync("kscreen-doctor", 5000,
@@ -478,7 +455,7 @@ internal static class Hardware
     {
         if (!Capabilities.Backlight || !new[] { "off", "low", "med", "high" }.Contains(level))
             return Task.FromResult(new CommandResult(false, "", "Brillo no compatible o valor inválido."));
-        return RunAsync("asusctl", 12000, "leds", "set", level);
+        return RunAsync(Engine, 20000, "--apply", "brightness", level);
     }
 
     public static Task<CommandResult> SetLighting(string mode, string color)
@@ -487,15 +464,12 @@ internal static class Hardware
             return Task.FromResult(new CommandResult(false, "", "Efecto Aura no compatible con este equipo."));
         if (!Regex.IsMatch(color, "^[a-fA-F0-9]{6}$"))
             return Task.FromResult(new CommandResult(false, "", "Color RGB inválido (6 caracteres hexadecimales)."));
-        string[] args = mode switch
+        var effect = mode switch
         {
-            "Static" => new[] { "aura", "effect", "static", "-c", color },
-            "Breathe" => new[] { "aura", "effect", "breathe", "--colour", color, "--colour2", "000000", "--speed", "med" },
-            "RainbowCycle" => new[] { "aura", "effect", "rainbow-cycle", "--speed", "med" },
-            "RainbowWave" => new[] { "aura", "effect", "rainbow-wave", "--direction", "left", "--speed", "med" },
-            "Pulse" => new[] { "aura", "effect", "pulse", "-c", color },
-            _ => Array.Empty<string>()
+            "Static" => "static", "Breathe" => "breathe", "Pulse" => "pulse",
+            "RainbowCycle" => "rainbow-cycle", "RainbowWave" => "rainbow-wave",
+            _ => ""
         };
-        return args.Length == 0 ? Task.FromResult(new CommandResult(false, "", "Modo inválido")) : RunAsync("asusctl", 15000, args);
+        return RunAsync(Engine, 20000, "--apply", "rgb", effect, color);
     }
 }

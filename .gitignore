@@ -3,3 +3,12 @@ obj/
 *.user
 *.suo
 .vs/
+
+/target/
+/rpm/
+/installer/payload.o
+/installer/payload.rcc
+/installer/tuf-control.png
+/installer/SHA256SUMS
+/installer/*.rpm
+*.log
