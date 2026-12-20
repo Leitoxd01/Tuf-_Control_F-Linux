@@ -26,6 +26,15 @@ internal static class Program
 
     private static void Run(string[] args)
     {
+        if (args is ["--probar-pantalla"])
+        {
+            const string panel = "Monitor eDP-1 (ID 0):\n 1920x1080@144.00\n";
+            var modes = Hardware.ParseHyprctl(panel + "availableModes: 1920x1080@60.00Hz 1920x1080@144.00Hz 1280x720@240.00Hz");
+            if (modes is not { LowHz: 60, HighHz: 144 } || Hardware.ParseHyprctl(panel) != null)
+                throw new InvalidOperationException("Error de detección de pantalla");
+            Console.WriteLine("Pantalla verificada");
+            return;
+        }
         if (args is ["--registro"]) { Console.WriteLine(Diagnostics.LogPath); return; }
         if (args is ["--copias"]) { Console.WriteLine(SettingsStore.ListBackups()); return; }
         if (args is ["--respaldo"]) { Console.WriteLine(SettingsStore.Backup()); return; }

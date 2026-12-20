@@ -107,37 +107,35 @@ internal static class Hardware
 
     private static DisplayInfo DetectDisplay()
     {
-        // 1. KDE Plasma (kscreen-doctor)
-        var kd = Run("kscreen-doctor", 3000, "-o");
-        if (kd.Ok && !string.IsNullOrWhiteSpace(kd.Output))
+        static bool Has(string name) => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name));
+        static DisplayInfo? Query(string tool, string option, Func<string, DisplayInfo?> parse)
         {
-            var info = ParseKscreenDoctor(kd.Output);
-            if (info != null) return info;
+            if (!TrustedBinDirs.Any(dir => File.Exists(Path.Combine(dir, tool)))) return null;
+            var result = Run(tool, 3000, option);
+            return result.Ok ? parse(result.Output) : null;
         }
+        var desktop = Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "";
+        bool wayland = Has("WAYLAND_DISPLAY") || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland";
+        bool kde = Has("KDE_FULL_SESSION") || desktop.Contains("KDE", StringComparison.OrdinalIgnoreCase);
+        DisplayInfo? detected = null;
+        if (Has("HYPRLAND_INSTANCE_SIGNATURE"))
+            detected = Query("hyprctl", "monitors", ParseHyprctl);
+        if (kde || desktop.Length == 0)
+            detected ??= Query("kscreen-doctor", "-o", ParseKscreenDoctor);
+        if (!wayland && Has("DISPLAY"))
+            detected ??= Query("xrandr", "--query", ParseXrandr);
+        return detected ?? new DisplayInfo(false, "none", "", "", 0, 0);
+    }
 
-        // 2. X11 (xrandr)
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
-        {
-            var xr = Run("xrandr", 3000, "--query");
-            if (xr.Ok && !string.IsNullOrWhiteSpace(xr.Output))
-            {
-                var info = ParseXrandr(xr.Output);
-                if (info != null) return info;
-            }
-        }
-
-        // 3. Hyprland (hyprctl)
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")))
-        {
-            var hc = Run("hyprctl", 2500, "monitors");
-            if (hc.Ok && !string.IsNullOrWhiteSpace(hc.Output))
-            {
-                var info = ParseHyprctl(hc.Output);
-                if (info != null) return info;
-            }
-        }
-
-        return new DisplayInfo(false, "none", "eDP-1", "1920x1080", 60, 144);
+    public static bool HasTrayHost()
+    {
+        // Without a notification host, closing the window must still let the user exit.
+        if (!File.Exists("/usr/bin/gdbus")) return false;
+        var host = Run("/usr/bin/gdbus", 1200, "call", "--session", "--dest",
+            "org.kde.StatusNotifierWatcher", "--object-path", "/StatusNotifierWatcher",
+            "--method", "org.freedesktop.DBus.Properties.Get",
+            "org.kde.StatusNotifierWatcher", "IsStatusNotifierHostRegistered");
+        return host.Ok && host.Output.Contains("true", StringComparison.OrdinalIgnoreCase);
     }
 
     private static DisplayInfo? ParseKscreenDoctor(string output)
@@ -199,7 +197,7 @@ internal static class Hardware
             var outMatch = Regex.Match(raw, @"^(\S+)\s+connected\b");
             if (outMatch.Success)
             {
-                if (bestOut != null && bestRes != null && rates.Count > 0) break;
+                if (bestOut?.StartsWith("eDP", StringComparison.OrdinalIgnoreCase) == true && rates.Count > 0) break;
                 currentOut = outMatch.Groups[1].Value;
                 if (currentOut.StartsWith("eDP", StringComparison.OrdinalIgnoreCase) || bestOut == null)
                 {
@@ -237,16 +235,22 @@ internal static class Hardware
         return new DisplayInfo(true, "xrandr", bestOut, bestRes, low, high);
     }
 
-    private static DisplayInfo? ParseHyprctl(string output)
+    internal static DisplayInfo? ParseHyprctl(string output)
     {
-        var m = Regex.Match(output, @"Monitor\s+(\S+)\s+\(ID[^)]*\):\s*\n\s*(\d+x\d+)@(\d+)");
-        if (!m.Success) return null;
-        var outName = m.Groups[1].Value;
-        var res = m.Groups[2].Value;
-        var curHz = int.TryParse(m.Groups[3].Value, out var h) ? h : 144;
-        var high = Math.Max(curHz, 120);
-        return new DisplayInfo(true, "hyprctl", outName, res, 60, high);
+        foreach (var block in Regex.Split(output, @"(?m)(?=^Monitor )"))
+        {
+            var m = Regex.Match(block, @"^Monitor (eDP[-\w]*)\s+\(ID[^)]*\):\s*(\d+x\d+)@");
+            if (!m.Success) continue;
+            var res = m.Groups[2].Value;
+            var list = Regex.Match(block, @"availableModes:\s*([^\n]+)").Groups[1].Value;
+            var rates = Regex.Matches(list, @"\b" + Regex.Escape(res) + @"@(\d{2,3})(?:\.\d+)?Hz")
+                .Select(x => int.Parse(x.Groups[1].Value)).Where(x => x is >= 30 and <= 480).ToArray();
+            if (rates.Length > 0)
+                return new DisplayInfo(true, "hyprctl", m.Groups[1].Value, res, rates.Min(), rates.Max());
+        }
+        return null;
     }
+
     private static HardwareCapabilities DetectFeatures()
     {
         var info = Run("asusctl", 6000, "info", "--show-supported");

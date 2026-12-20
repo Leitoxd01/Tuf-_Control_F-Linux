@@ -6,3 +6,4 @@ for pair in ubuntu:apt debian:apt linuxmint:apt nobara:dnf fedora:dnf arch:pacma
 done
 bash packaging/instalar-linux.sh --detectar
 desktop-file-validate tuf-control.desktop
+./bin/TufControl --probar-pantalla

@@ -293,9 +293,8 @@ public sealed class MainWindow : Window
 
         Opened += async (_, _) =>
         {
-            SetupTrayIcon();
-
             SyncDisplay();
+            if (await Task.Run(Hardware.HasTrayHost)) SetupTrayIcon();
             _timer.Start();
             await RefreshAsync();
         };
@@ -374,6 +373,11 @@ public sealed class MainWindow : Window
 
     private void UpdateAutoRefreshUI()
     {
+        if (!Hardware.Display.Supported)
+        {
+            _screenMetrics.Text = "Control de Hz no disponible";
+            return;
+        }
         if (_btnScreenAuto != null)
             Ui.Select(_btnScreenAuto, _settings.AutoRefreshRate);
         _screenMetrics.Text = _settings.AutoRefreshRate ? "Auto: Activo" : "Auto: Inactivo";
@@ -422,6 +426,8 @@ public sealed class MainWindow : Window
 
             menu.Add(new NativeMenuItemSeparator());
 
+            if (Hardware.Display.Supported && _lowHz != _highHz)
+            {
             var item60 = new NativeMenuItem($"Pantalla: {_lowHz} Hz");
             item60.Click += async (_, _) => await ApplyChange(() => Hardware.SetScreenRefreshRate(_lowHz), $"Pantalla a {_lowHz} Hz");
             menu.Add(item60);
@@ -432,6 +438,7 @@ public sealed class MainWindow : Window
 
             menu.Add(new NativeMenuItemSeparator());
 
+            }
             var itemExit = new NativeMenuItem("Salir de TUF Control");
             itemExit.Click += (_, _) =>
             {
@@ -464,6 +471,9 @@ public sealed class MainWindow : Window
     {
             // Update screen Hz buttons from detected display
             var disp = Hardware.Display;
+            _titleScreen.Text = disp.Supported ? $"Pantalla: {disp.Resolution}" : "Pantalla";
+            if (_btnScreenAuto != null) _btnScreenAuto.IsEnabled = disp.Supported && disp.LowHz != disp.HighHz;
+            if (_btnScreen144 != null) _btnScreen144.IsVisible = disp.Supported;
             _lowHz = disp.LowHz;
             _highHz = disp.HighHz;
             if (_btnScreen60?.Content is StackPanel sp60 && sp60.Children.OfType<TextBlock>().FirstOrDefault() is { } tb60)
@@ -655,7 +665,7 @@ public sealed class MainWindow : Window
                 }
             }
 
-            if (_settings.AutoRefreshRate)
+            if (_settings.AutoRefreshRate && Hardware.Display.Supported && _highHz != _lowHz)
             {
                 var targetHz = power ? _highHz : _lowHz;
                 var hzRes = await Hardware.SetScreenRefreshRate(targetHz);

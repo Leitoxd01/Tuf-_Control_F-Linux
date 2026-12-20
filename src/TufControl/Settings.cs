@@ -140,6 +140,9 @@ internal static class SettingsStore
         }
         Directory.CreateDirectory(Path.GetDirectoryName(AutostartFile)!);
         var launch = Path.Combine(AppContext.BaseDirectory, "TufControl");
+        var image = Environment.GetEnvironmentVariable("TUF_APPIMAGE");
+        if (!string.IsNullOrEmpty(image) && Path.IsPathFullyQualified(image) && File.Exists(image))
+            launch = image;
         if (launch.Any(char.IsControl) || launch.IndexOfAny(new[] { '$', '%', '`', '"', (char)92 }) >= 0)
             throw new IOException("Usa una ruta simple para activar el inicio automático.");
         // Desktop Exec fields are not shell commands; escape backslashes and quotes.

@@ -7,5 +7,6 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 dotnet publish src/TufControl -c Release -r linux-x64 --self-contained true -p:DebugType=None -o "$stage/app"
 install -m755 target/release/tuf-control-rs "$stage/app/"
-mkdir -p bin
-cp -a "$stage/app/." bin/
+if [[ -d bin && ! -f bin/TufControl.dll ]]; then echo "Carpeta bin ocupada" >&2; exit 1; fi
+if [[ -e bin ]]; then mv bin "$stage/previous"; fi
+mv "$stage/app" bin
