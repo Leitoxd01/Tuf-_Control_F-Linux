@@ -7,3 +7,6 @@ done
 bash packaging/instalar-linux.sh --detectar
 desktop-file-validate tuf-control.desktop
 ./bin/TufControl --probar-pantalla
+
+test "$(bash packaging/instalar-linux.sh --familia pop ubuntu debian)" = apt
+test "$(bash packaging/instalar-linux.sh --familia endeavouros arch)" = pacman

@@ -5,44 +5,58 @@
 <h1 align="center">TUF Control para Linux</h1>
 
 <p align="center">
-  Controla el rendimiento, la carga de la batería y la iluminación de tu portátil ASUS TUF o ROG en Linux.
+  Rendimiento, batería, temperaturas e iluminación de tu portátil ASUS TUF o ROG en Linux.
 </p>
 
 <p align="center">
-  <img alt="Versión 0.7.0-4" src="https://img.shields.io/badge/versi%C3%B3n-0.7.0--4-F5B82E?style=flat-square">
+  <img alt="Preliminar 0.8.0" src="https://img.shields.io/badge/preliminar-0.8.0-F5B82E?style=flat-square">
   <img alt="Linux x86_64" src="https://img.shields.io/badge/Linux-x86__64-303640?style=flat-square">
-  <img alt="ASUS TUF y ROG" src="https://img.shields.io/badge/ASUS-TUF%20%2F%20ROG-1D75B9?style=flat-square">
+  <a href="https://github.com/Leitoxd01/Tuf-_Control_F-Linux/actions/workflows/linux.yml"><img alt="Pruebas Linux" src="https://github.com/Leitoxd01/Tuf-_Control_F-Linux/actions/workflows/linux.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="Licencia GPL-3.0-only" src="https://img.shields.io/badge/licencia-GPL_3.0-48515F?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <strong><a href="#instalación-local-desde-el-código">Otras distribuciones</a></strong>
-  &nbsp; · &nbsp;
-  <strong><a href="https://github.com/Leitoxd01/Tuf-_Control_F-Linux/raw/refs/heads/main/installer/Instalar-TUF-Control">Instalador gráfico para Nobara</a></strong>
-  &nbsp; · &nbsp;
-  <a href="https://github.com/Leitoxd01/Tuf-_Control_F-Linux/raw/refs/heads/main/tuf-control-0.7.0-4.x86_64.rpm">Descargar RPM</a>
-  &nbsp; · &nbsp;
-  <a href="SHA256SUMS">SHA-256 del RPM</a>
+  <strong><a href="https://github.com/Leitoxd01/Tuf-_Control_F-Linux/releases/tag/v0.8.0">Descargar TUF Control 0.8.0 para Linux</a></strong>
 </p>
+
+## Elige tu descarga
+
+Los paquetes de la versión preliminar incluyen .NET 10 y el motor Rust. No necesitas compilar. Cierra TUF Control desde la bandeja antes de actualizar y elige un solo método de instalación.
+
+| Sistema | Descarga | Cómo empezar |
+| --- | --- | --- |
+| Nobara y Fedora | [RPM](https://github.com/Leitoxd01/Tuf-_Control_F-Linux/releases/download/v0.8.0/tuf-control-0.8.0-1.x86_64.rpm) | `sudo dnf install ./tuf-control-0.8.0-1.x86_64.rpm` |
+| Debian, Ubuntu y derivados | [DEB](https://github.com/Leitoxd01/Tuf-_Control_F-Linux/releases/download/v0.8.0/tuf-control_0.8.0-1_amd64.deb) | `sudo apt install ./tuf-control_0.8.0-1_amd64.deb` |
+| Arch, Manjaro y otras distribuciones con glibc | [AppImage](https://github.com/Leitoxd01/Tuf-_Control_F-Linux/releases/download/v0.8.0/TUF-Control-0.8.0-x86_64.AppImage) | Dale permiso de ejecución y ábrelo desde tu gestor de archivos. |
+| Sesiones sin FUSE o instalación de usuario | [Archivo portátil](https://github.com/Leitoxd01/Tuf-_Control_F-Linux/releases/download/v0.8.0/TUF-Control-0.8.0-linux-x86_64.tar.gz) | Extrae el archivo y ejecuta `./TUF-Control/tuf-control`. |
+
+Si usas AppImage sin FUSE, ejecuta `./TUF-Control-0.8.0-x86_64.AppImage --appimage-extract-and-run`. Si tu equipo ya tiene la versión RPM 0.7.0, actualiza con DNF para mantener una sola entrada en el menú.
+
+### Instalación asistida
+
+Descarga [instalar-linux.sh](https://github.com/Leitoxd01/Tuf-_Control_F-Linux/releases/download/v0.8.0/instalar-linux.sh), [SHA256SUMS](https://github.com/Leitoxd01/Tuf-_Control_F-Linux/releases/download/v0.8.0/SHA256SUMS) y el paquete DEB, RPM o tar.gz de la tabla en la misma carpeta. Abre una terminal en esa carpeta y ejecuta los dos comandos siguientes.
+
+```bash
+bash instalar-linux.sh --detectar
+bash instalar-linux.sh
+```
+
+El script identifica la distribución y comprueba la suma del paquete seleccionado. APT y DNF resuelven las dependencias de los paquetes nativos. Para el tar.gz, el script ofrece instalar bibliotecas con DNF, Pacman o Zypper cuando reconoce el sistema. Con `bash instalar-linux.sh --portable` omites ese paso y usas solo el tar.gz. El panel se instala en `~/.local/opt/tuf-control-portable/current/`.
+
+> [!IMPORTANT]
+> Los archivos se publican sin firma digital. Ejecuta la aplicación y el script como usuario normal. Solo el gestor de paquetes y los ajustes privilegiados requieren autorización.
 
 ## Compatibilidad
 
-TUF Control está pensado para portátiles ASUS TUF y ROG con Linux. Elige el método de instalación según tu distribución. La disponibilidad de sensores y controles depende del modelo, el firmware y los controladores del kernel.
+- **Arquitectura** · Linux x86_64 con glibc 2.35 o posterior, bibliotecas X11, ICU, OpenSSL y fontconfig. ARM y sistemas basados en musl quedan fuera de los binarios actuales.
+- **Escritorio** · X11 o Wayland con XWayland y una sesión con `XDG_RUNTIME_DIR`. Si la aplicación no detecta una bandeja compatible mediante `gdbus`, cerrar la ventana sale de la aplicación. Para la frecuencia de pantalla se usan KScreen, XRandR en X11 o Hyprland. En GNOME con Wayland el control de Hz queda desactivado.
+- **Hardware ASUS** · Los perfiles y Aura RGB requieren `/usr/bin/asusctl` y el servicio `asusd`. La disponibilidad depende del modelo, del firmware y de los controladores del kernel. El control de Boost y de carga requiere `pkexec` y los auxiliares de TUF Control.
+- **Pruebas** · El diagnóstico se ejecuta en Debian 12, Ubuntu 24.04, Fedora y Arch mediante contenedores. La prueba gráfica usa Xvfb. El equipo físico de referencia es un ASUS TUF Gaming F15 FX506HC con Nobara y KDE Plasma. Las pruebas en contenedores no comprueban los ventiladores, la batería ni la iluminación del portátil.
 
-| Entorno | Método | Estado |
-| --- | --- | --- |
-| Nobara x86_64 con KDE Plasma | Instalador gráfico o RPM | Probado en un ASUS TUF Gaming F15 FX506HC |
-| Debian, Ubuntu, Mint, Arch, Fedora y otras distribuciones x86_64 | Instalación local desde el código | Experimental. Falta validar cada distribución |
+<details>
+<summary><strong>Instalación local desde el código</strong></summary>
 
-El panel necesita una sesión gráfica con X11 o XWayland y un directorio de sesión `XDG_RUNTIME_DIR`. El icono junto al reloj requiere una bandeja compatible. Para cambiar los Hz, la aplicación busca `kscreen-doctor`, `xrandr` o `hyprctl`. La compatibilidad varía según el escritorio.
-
-Los perfiles ASUS y la iluminación requieren `asusctl` en `/usr/bin` y el servicio `asusd` activo. CPU Boost y el límite de carga necesitan además `pkexec`, los auxiliares del sistema y soporte del hardware. El instalador de esos auxiliares utiliza systemd.
-
-## Instalación local desde el código
-
-Este método compila la aplicación en tu equipo y la instala solo para tu usuario. No requiere RPM, DNF ni permisos de administrador para instalar el panel. Si ya usas el RPM, conserva ese método para evitar dos lanzadores.
-
-Instala con el gestor de tu distribución **Git, Bash, un compilador de C, Rust, Cargo y el SDK de .NET 10**. La primera compilación puede requerir conexión a NuGet. Desde una terminal de tu sesión gráfica ejecuta lo siguiente.
+Necesitas Git, Bash, un compilador de C, Rust, Cargo y el SDK de .NET 10.
 
 ```bash
 git clone https://github.com/Leitoxd01/Tuf-_Control_F-Linux.git
@@ -50,32 +64,7 @@ cd Tuf-_Control_F-Linux
 bash instalar-local.sh
 ```
 
-Busca **TUF Control** en el menú o ejecuta `~/.local/bin/tuf-control`. Si la ventana no aparece, prueba `~/.local/bin/tuf-control --diagnostico` para comprobar los sensores. Para actualizar, cierra la aplicación y ejecuta `git pull --ff-only` y `bash instalar-local.sh` desde la misma carpeta.
-
-## Instalación con RPM en Nobara
-
-El [instalador gráfico](https://github.com/Leitoxd01/Tuf-_Control_F-Linux/raw/refs/heads/main/installer/Instalar-TUF-Control) incluye un RPM para Nobara x86_64. Necesitas .NET Runtime 10, `asusctl`, `polkit` y Qt 6 Widgets.
-
-1. Descarga el **instalador gráfico**. Si ya tienes TUF Control abierto, elige **Salir** en el icono junto al reloj.
-2. En Dolphin, haz clic derecho en `Instalar-TUF-Control`, abre **Propiedades → Permisos** y permite ejecutar el archivo.
-3. Abre el instalador con doble clic y selecciona **Instalar** o **Actualizar**. Autoriza el cambio cuando KDE lo solicite.
-4. Busca **TUF Control** en el menú de aplicaciones. También puedes abrirlo con `tuf-control` desde Konsole.
-
-> [!IMPORTANT]
-> Ejecuta la aplicación y el instalador gráfico como usuario normal. El RPM se distribuye sin firma digital. Si vienes de la versión antigua instalada en tu carpeta personal, utiliza el instalador gráfico o el script de migración para evitar accesos duplicados.
-
-<details>
-<summary><strong>Instalar o actualizar el RPM desde la terminal</strong></summary>
-
-Con Git instalado, descarga el repositorio y ejecuta el script desde su carpeta raíz.
-
-```bash
-git clone https://github.com/Leitoxd01/Tuf-_Control_F-Linux.git
-cd Tuf-_Control_F-Linux
-bash instalar.sh
-```
-
-El script comprueba la suma SHA-256 del RPM, respalda la configuración existente y verifica la lectura de sensores antes de retirar el lanzador antiguo. Guarda la copia de migración en `~/.local/state/tuf-migracion.*`.
+Busca TUF Control en el menú o ejecuta `~/.local/bin/tuf-control`. Para actualizar, cierra la aplicación, ejecuta `git pull --ff-only` y repite la instalación.
 
 </details>
 
@@ -107,7 +96,7 @@ Si tu equipo admite el ajuste automático, puedes usar **Silencio** con batería
 
 ## Diagnóstico y copias de seguridad
 
-Si falta una lectura en el panel, empieza por comprobar qué sensores detecta el equipo.
+Los ejemplos usan el comando de los paquetes DEB y RPM. Con AppImage o la versión portátil, sustituye `tuf-control` por la ruta del ejecutable.
 
 ```bash
 tuf-control --diagnostico
@@ -131,7 +120,10 @@ Cierra la aplicación y ejecuta el comando correspondiente desde la raíz del re
 | Instalación | Comando |
 | --- | --- |
 | Local desde el código | `bash instalar-local.sh --desinstalar` |
-| RPM de Nobara | `bash desinstalar.sh` |
+| RPM | `sudo dnf remove tuf-control` |
+| DEB | `sudo apt remove tuf-control` |
+| Portátil instalado en el menú | `bash instalar-linux.sh --desinstalar` |
+| AppImage | Desactiva el inicio automático y elimina el archivo. |
 
 Se conservan las preferencias, las copias, los registros y los auxiliares compartidos del sistema.
 
@@ -159,7 +151,7 @@ Para compilar necesitas Rust con Cargo, el SDK de .NET 10 y las dependencias de 
 ./pruebas.sh
 ```
 
-**RPM e instalador gráfico**
+**RPM e instalador gráfico de Nobara**
 
 ```bash
 ./crear-rpm.sh
@@ -167,6 +159,8 @@ Para compilar necesitas Rust con Cargo, el SDK de .NET 10 y las dependencias de 
 ./installer/compilar.sh
 QT_QPA_PLATFORM=offscreen ./installer/Instalar-TUF-Control --verificar
 ```
+
+Para generar las descargas con .NET incluido, consulta [el flujo de compilación](.github/workflows/linux.yml) y [los scripts de empaquetado](packaging/). Los binarios 0.7.0 del repositorio corresponden a la versión anterior.
 
 La prueba del RPM usa una base de datos temporal y omite la resolución de dependencias. Comprueba la integración visual con KDE y los cambios de hardware en el equipo de destino.
 

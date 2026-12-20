@@ -33,6 +33,7 @@ jobs:
         run: |
           curl --fail --location --retry 3 -o "$RUNNER_TEMP/runtime" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
           bash packaging/pack.sh "$RUNNER_TEMP/runtime"
+          bash packaging/test-install.sh
           bash crear-rpm.sh
           cp tuf-control-0.8.0-1.x86_64.rpm dist/
           (cd dist; sha256sum *.AppImage *.deb *.rpm *.tar.gz instalar-linux.sh > SHA256SUMS)
@@ -83,3 +84,43 @@ jobs:
             chmod +x app
             ./app --appimage-extract-and-run --diagnostico
           '
+
+  prerelease:
+    name: Publicar versión preliminar 0.8.0
+    needs: [build, smoke]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'release: v0.8.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TUF-Control-Linux-x86_64
+          path: dist
+      - name: Publicar paquetes probados y verificar los seis archivos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## TUF Control 0.8.0 para Linux x86_64
+
+          Versión preliminar con .NET 10 integrado. Cierra TUF Control antes de actualizar.
+
+          - **Fedora y Nobara** · Descarga el RPM y ejecuta `sudo dnf install ./tuf-control-0.8.0-1.x86_64.rpm`.
+          - **Debian y Ubuntu** · Descarga el DEB y ejecuta `sudo apt install ./tuf-control_0.8.0-1_amd64.deb`.
+          - **AppImage** · Descarga el archivo, dale permiso de ejecución y ábrelo. Si FUSE no está disponible, añade `--appimage-extract-and-run`.
+          - **Portátil** · Extrae el tar.gz y ejecuta `./TUF-Control/tuf-control`.
+
+          Para la instalación asistida guarda el paquete nativo o tar.gz, instalar-linux.sh y SHA256SUMS en la misma carpeta y ejecuta `bash instalar-linux.sh` sin sudo.
+
+          Requiere glibc 2.35 o posterior y X11 o XWayland. Las funciones de ASUS dependen del modelo, asusctl y los auxiliares locales. Los paquetes no tienen firma digital. [Guía y requisitos](https://github.com/Leitoxd01/Tuf-_Control_F-Linux#compatibilidad).
+          NOTES
+          gh release create v0.8.0 --target "$GITHUB_SHA" --prerelease --title "TUF Control 0.8.0 · Linux x86_64" --notes-file "$RUNNER_TEMP/notes.md" *.AppImage *.deb *.rpm *.tar.gz instalar-linux.sh SHA256SUMS
+          gh release view v0.8.0 --json assets,isPrerelease,isDraft,url --jq '{url,isPrerelease,isDraft,assets:[.assets[].name]}'
+          test "$(gh release view v0.8.0 --json assets --jq '.assets | length')" = 6
