@@ -1,0 +1,78 @@
+name: Linux x86_64
+on:
+  push:
+    branches: [main, linux-portable]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Herramientas de empaquetado
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools desktop-file-utils
+      - name: Pruebas y compilación
+        run: |
+          cargo test --locked
+          bash packaging/build.sh
+          ./bin/TufControl --diagnostico
+          bash pruebas.sh
+          bash packaging/test.sh
+      - name: AppImage, DEB y archivo portátil
+        run: |
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/runtime" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          bash packaging/pack.sh "$RUNNER_TEMP/runtime"
+          dist/*.AppImage --appimage-extract-and-run --diagnostico
+          dpkg-deb --info dist/*.deb
+          dpkg-deb -x dist/*.deb "$RUNNER_TEMP/deb"
+          "$RUNNER_TEMP/deb/usr/bin/tuf-control" --diagnostico
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TUF-Control-Linux-x86_64
+          path: dist/
+          if-no-files-found: error
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:bookworm', 'ubuntu:24.04', 'fedora:latest', 'archlinux:latest']
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TUF-Control-Linux-x86_64
+          path: dist
+      - name: Diagnóstico en contenedor
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD/dist:/packages:ro" "$IMAGE" bash -ec '
+            if command -v apt-get >/dev/null; then
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y /packages/*.deb
+              tuf-control --diagnostico
+            elif command -v dnf >/dev/null; then
+              dnf install -y tar gzip libicu openssl-libs
+            else
+              pacman -Syu --noconfirm tar gzip icu openssl
+            fi
+            mkdir /tmp/tuf
+            cd /tmp/tuf
+            tar xzf /packages/*.tar.gz
+            ./TUF-Control/tuf-control --diagnostico
+            cp /packages/*.AppImage app
+            chmod +x app
+            ./app --appimage-extract-and-run --diagnostico
+          '
