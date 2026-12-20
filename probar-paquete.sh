@@ -5,7 +5,7 @@ temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 export HOME="$temp" XDG_RUNTIME_DIR="$temp/session"
 mkdir -m700 "$XDG_RUNTIME_DIR"
-rpmfile=tuf-control-0.7.0-4.x86_64.rpm
+rpmfile=tuf-control-0.8.0-1.x86_64.rpm
 rpm -K "$rpmfile"
 rpm --dbpath "$temp/db" --initdb
 rpm --dbpath "$temp/db" -i --nodeps --noscripts --notriggers --relocate "/usr=$temp/usr" "$rpmfile"

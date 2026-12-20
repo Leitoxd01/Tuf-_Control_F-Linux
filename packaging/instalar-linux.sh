@@ -18,6 +18,7 @@ echo "Sistema: $ID · Arquitectura: $(uname -m) · Método: $manager"
 [[ $(uname -m) == x86_64 ]] || { echo 'Solo hay binarios para x86_64.' >&2; exit 1; }
 if [[ ${1:-} == --detectar ]]; then exit 0; fi
 (( EUID != 0 )) || { echo 'Ejecuta el instalador sin sudo.' >&2; exit 1; }
+rpmfile=tuf-control-0.8.0-1.x86_64.rpm
 deb=tuf-control_0.8.0-1_amd64.deb
 archive=TUF-Control-0.8.0-linux-x86_64.tar.gz
 verify() {
@@ -26,6 +27,10 @@ verify() {
     [[ $hash =~ ^[0-9a-f]{64}$ ]] || { echo "Falta la suma de $1"; exit 1; }
     printf '%s  %s\n' "$hash" "$1" | sha256sum -c -
 }
+if [[ "$manager" == dnf && -f "$rpmfile" && ${1:-} != --portable ]]; then
+    verify "$rpmfile"
+    exec sudo dnf install "./$rpmfile"
+fi
 if [[ "$manager" == apt && -f "$deb" && ${1:-} != --portable ]]; then
     verify "$deb"
     exec sudo apt install "./$deb"
@@ -36,7 +41,10 @@ case "$manager" in
     zypper) deps=(zypper install libicu libopenssl3 fontconfig libX11-6 libXext6 libXrender1 libXrandr2 libXi6 libXcursor1 libICE6 libSM6 polkit);;
     *) deps=();;
 esac
-if [[ ! -x ./TufControl ]]; then verify "$archive"; fi
+if [[ ! -x ./TufControl ]]; then
+    [[ -f "$archive" ]] || { echo "Descarga $archive y SHA256SUMS en esta carpeta."; exit 1; }
+    verify "$archive"
+fi
 if [[ ${#deps[@]} -gt 0 && ${1:-} != --portable ]]; then
     printf 'Instalar dependencias con sudo %s [s/N] ' "${deps[*]}"
     read -r answer

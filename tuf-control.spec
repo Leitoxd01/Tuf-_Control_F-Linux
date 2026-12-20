@@ -1,15 +1,21 @@
 %global debug_package %{nil}
 %global __os_install_post %{nil}
 Name: tuf-control
-Version: 0.7.0
-Release: 4
+Version: 0.8.0
+Release: 1
 Obsoletes: tuf-control-classic < 0.7.0-2
 Summary: Panel de control ASUS TUF con Avalonia y Rust
 License: GPL-3.0-only
 ExclusiveArch: x86_64
 Prefix: /usr
+%if %{defined portable}
+Requires: libicu
+Requires: openssl-libs
+Requires: glibc >= 2.35
+%else
 Requires: dotnet-runtime-10.0
-Requires: asusctl
+%endif
+Suggests: asusctl
 Requires: polkit
 Requires: libX11
 Requires: libICE
@@ -28,8 +34,12 @@ Usa los auxiliares existentes de TUF Control para Turbo y límite de carga.
 app=%{buildroot}/usr/libexec/%{name}
 mkdir -p "$app/runtimes" %{buildroot}/usr/bin
 cd "%{appdir}"
+%if %{defined portable}
+cp -a bin/. "$app/"
+%else
 cp -a bin/*.* bin/TufControl bin/tuf-control-rs "$app/"
 cp -a bin/runtimes/linux-x64 "$app/runtimes/"
+%endif
 ln -s ../libexec/%{name}/TufControl %{buildroot}/usr/bin/%{name}
 install -Dm644 tuf-control.desktop %{buildroot}/usr/share/applications/%{name}.desktop
 for n in 16 22 24 32 48 64 128 256; do

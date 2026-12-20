@@ -6,7 +6,7 @@ umask 077
 fail() { echo "$*" >&2; exit 1; }
 (( EUID != 0 )) || fail 'Ejecuta bash instalar.sh como usuario normal.'
 sha256sum -c SHA256SUMS
-pkg=./tuf-control-0.7.0-4.x86_64.rpm
+pkg=./tuf-control-0.8.0-1.x86_64.rpm
 lock="${XDG_RUNTIME_DIR:?Abre una terminal en KDE}/tuf-control-$(id -un).lock"
 [[ ! -L "$lock" ]] || fail 'Archivo de bloqueo no válido.'
 exec 9>>"$lock"
@@ -39,7 +39,7 @@ for name in tuf-control tuf-control-rust; do
     if [[ -d "$HOME/.config/$name" ]]; then cp -a "$HOME/.config/$name" "$backup/config-$name"; fi
 done
 if [[ -f "$auto" ]]; then cp -a "$auto" "$backup/inicio-nuevo.desktop"; fi
-if [[ $(rpm -q --qf '%{VERSION}-%{RELEASE}' tuf-control 2>/dev/null || :) != 0.7.0-4 ]]; then
+if [[ $(rpm -q --qf '%{VERSION}-%{RELEASE}' tuf-control 2>/dev/null || :) != 0.8.0-1 ]]; then
     /usr/bin/pkexec /usr/bin/rpm -Uvh "$PWD/${pkg#./}"
 fi
 rpm -q tuf-control

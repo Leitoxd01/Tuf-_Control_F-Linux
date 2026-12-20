@@ -23,7 +23,7 @@ class Installer : public QWidget {
     QProgressBar *bar;
     QPlainTextEdit *log;
     bool busy=false, ready=false;
-    const QString rpm="tuf-control-0.7.0-4.x86_64.rpm";
+    const QString rpm="tuf-control-0.8.0-1.x86_64.rpm";
     void closeEvent(QCloseEvent *e) override { if(busy)e->ignore();else e->accept(); }
     void finish(bool ok, QString detail={}) {
         busy=false;
@@ -87,7 +87,7 @@ public:
         label("","")->setPixmap(logo.scaled(112,112,Qt::KeepAspectRatio,Qt::SmoothTransformation));
         root->addSpacing(4);
         label("TUF Control","brand");
-        label("Versión 0.7.0-4   ·   Nobara Linux   ·   x86_64","sub");
+        label("Versión 0.8.0-1   ·   Nobara Linux   ·   x86_64","sub");
         root->addSpacing(14);label("","rule")->setFixedHeight(1);root->addSpacing(12);
         title=label("Instalar TUF Control","title");
         message=label("Cierra la aplicación antes de continuar. KDE te pedirá autorización para instalar el paquete local.","sub");
@@ -110,7 +110,7 @@ public:
         QProcess query;
         query.start("/usr/bin/rpm",{"-q","--qf","%{VERSION}-%{RELEASE}","tuf-control"});
         if(query.waitForFinished(4000)&&query.exitCode()==0){
-            if(query.readAllStandardOutput()=="0.7.0-4"&&QFile::exists("/usr/bin/tuf-control"))finish(true);
+            if(query.readAllStandardOutput()=="0.8.0-1"&&QFile::exists("/usr/bin/tuf-control"))finish(true);
             else {title->setText("Actualizar TUF Control");action->setText("Actualizar");}
         }
     }
@@ -122,7 +122,7 @@ int main(int argc,char **argv){
     if (app.arguments().contains("--verificar")) {
         QTemporaryDir test; if(!test.isValid())return 2;
         QString dest=test.filePath("app.rpm");
-        if(!QFile::copy(":/tuf-control-0.7.0-4.x86_64.rpm",dest))return 3;
+        if(!QFile::copy(":/tuf-control-0.8.0-1.x86_64.rpm",dest))return 3;
         QFile file(dest), sums(":/SHA256SUMS");
         if(!file.open(QFile::ReadOnly)||!sums.open(QFile::ReadOnly))return 4;
         return sums.readAll().startsWith(QCryptographicHash::hash(file.readAll(),QCryptographicHash::Sha256).toHex()+"  ")?0:5;

@@ -20,7 +20,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Herramientas de empaquetado
-        run: sudo apt-get update && sudo apt-get install -y squashfs-tools desktop-file-utils
+        run: sudo apt-get update && sudo apt-get install -y squashfs-tools desktop-file-utils rpm xvfb x11-utils libice6 libsm6 libxrandr2 libxi6 libxcursor1 libxrender1 libfontconfig1
       - name: Pruebas y compilación
         run: |
           cargo test --locked
@@ -28,19 +28,25 @@ jobs:
           ./bin/TufControl --diagnostico
           bash pruebas.sh
           bash packaging/test.sh
+          xvfb-run -a bash packaging/window.sh
       - name: AppImage, DEB y archivo portátil
         run: |
           curl --fail --location --retry 3 -o "$RUNNER_TEMP/runtime" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
           bash packaging/pack.sh "$RUNNER_TEMP/runtime"
+          bash crear-rpm.sh
+          cp tuf-control-0.8.0-1.x86_64.rpm dist/
+          (cd dist; sha256sum *.AppImage *.deb *.rpm *.tar.gz instalar-linux.sh > SHA256SUMS)
           dist/*.AppImage --appimage-extract-and-run --diagnostico
           dpkg-deb --info dist/*.deb
           dpkg-deb -x dist/*.deb "$RUNNER_TEMP/deb"
           "$RUNNER_TEMP/deb/usr/bin/tuf-control" --diagnostico
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: TUF-Control-Linux-x86_64
           path: dist/
           if-no-files-found: error
+          compression-level: 0
   smoke:
     needs: build
     runs-on: ubuntu-latest
@@ -64,7 +70,8 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y /packages/*.deb
               tuf-control --diagnostico
             elif command -v dnf >/dev/null; then
-              dnf install -y tar gzip libicu openssl-libs
+              dnf install -y tar gzip /packages/*.rpm
+              tuf-control --diagnostico
             else
               pacman -Syu --noconfirm tar gzip icu openssl
             fi
